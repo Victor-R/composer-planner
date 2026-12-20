@@ -27,6 +27,16 @@ python3 -m http.server 8080
 
 Abra http://localhost:8080. O app já vem com dados de exemplo (dá para apagar em Drive → Dados do planejador).
 
+## Publicar no GitHub Pages
+
+1. No repositório, abra **Settings → Pages**.
+2. Em **Build and deployment**, escolha **Deploy from a branch**, branch `main`, pasta `/ (root)` e salve.
+3. Em 1 ou 2 minutos o app fica em `https://victor-r.github.io/composer-planner/`.
+
+O GitHub Pages só funciona em repositório privado com plano pago (Pro/Team). No plano grátis, o repositório precisa ser público. O arquivo `.nojekyll` evita que o GitHub processe o site com Jekyll.
+
+No Client ID do Google, a origem autorizada é só o domínio, sem o caminho: `https://victor-r.github.io`.
+
 ## Configurar o login com Google e o Drive
 
 1. Acesse o [Google Cloud Console](https://console.cloud.google.com/), crie um projeto e ative a **Google Drive API**.
