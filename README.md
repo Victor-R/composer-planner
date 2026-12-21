@@ -29,11 +29,15 @@ Abra http://localhost:8080. O app já vem com dados de exemplo (dá para apagar 
 
 ## Publicar no GitHub Pages
 
-1. No repositório, abra **Settings → Pages**.
-2. Em **Build and deployment**, escolha **Deploy from a branch**, branch `main`, pasta `/ (root)` e salve.
-3. Em 1 ou 2 minutos o app fica em `https://victor-r.github.io/composer-planner/`.
+O deploy é feito pelo GitHub Actions (`.github/workflows/pages.yml`) a cada push na `main`. Durante o build, o Client ID do Google é lido do secret `GOOGLE_CLIENT_ID` e gravado no `js/config.js` publicado. O arquivo do repositório continua sem o Client ID.
 
-O GitHub Pages só funciona em repositório privado com plano pago (Pro/Team). No plano grátis, o repositório precisa ser público. O arquivo `.nojekyll` evita que o GitHub processe o site com Jekyll.
+1. Em **Settings → Secrets and variables → Actions → New repository secret**, crie o secret `GOOGLE_CLIENT_ID` com o Client ID (termina em `.apps.googleusercontent.com`).
+2. Em **Settings → Pages → Build and deployment**, escolha a fonte **GitHub Actions**.
+3. Em **Actions**, rode de novo o workflow "Publicar no GitHub Pages" (ou faça um push). O app fica em `https://victor-r.github.io/composer-planner/`.
+
+Use só o **Client ID**. O *Client secret* não deve ir para o app nem para os secrets: o login roda no navegador e não precisa dele. O Client ID em si fica visível no site publicado (é assim em qualquer app web com login Google); o que protege o login é a lista de origens autorizadas e de usuários de teste.
+
+O GitHub Pages só funciona em repositório privado com plano pago (Pro/Team). No plano grátis, o repositório precisa ser público.
 
 No Client ID do Google, a origem autorizada é só o domínio, sem o caminho: `https://victor-r.github.io`.
 
@@ -41,9 +45,8 @@ No Client ID do Google, a origem autorizada é só o domínio, sem o caminho: `h
 
 Quando comprar o domínio `plazaplanner.io`:
 
-1. Crie no repositório um arquivo `CNAME` contendo só `plazaplanner.io`.
-2. Em **Settings → Pages → Custom domain**, use `plazaplanner.io` e, depois que o certificado sair, marque **Enforce HTTPS**.
-3. No provedor do domínio, crie os registros DNS:
+1. Em **Settings → Pages → Custom domain**, use `plazaplanner.io` e, depois que o certificado sair, marque **Enforce HTTPS**.
+2. No provedor do domínio, crie os registros DNS:
 
 | Tipo | Nome | Valor |
 |------|------|-------|
@@ -57,7 +60,7 @@ Quando comprar o domínio `plazaplanner.io`:
 | AAAA | @ | 2606:50c0:8003::153 |
 | CNAME | www | victor-r.github.io |
 
-4. No Client ID do Google, adicione a origem `https://plazaplanner.io` (e `https://www.plazaplanner.io`, se for usar o www).
+3. No Client ID do Google, adicione a origem `https://plazaplanner.io` (e `https://www.plazaplanner.io`, se for usar o www).
 
 O app fica em `https://plazaplanner.io`. Recomendo também verificar o domínio em **GitHub → Settings (da conta) → Pages**, para ninguém mais conseguir usá-lo no GitHub.
 
@@ -66,7 +69,7 @@ O app fica em `https://plazaplanner.io`. Recomendo também verificar o domínio 
 1. Acesse o [Google Cloud Console](https://console.cloud.google.com/), crie um projeto e ative a **Google Drive API**.
 2. Em **Google Auth Platform → Branding/Público-alvo**, configure a tela de consentimento como **Externo**, deixe em **Teste** e adicione os e-mails da banda como **usuários de teste**.
 3. Em **Google Auth Platform → Clientes**, crie um cliente **Aplicativo da Web** e adicione em **Origens JavaScript autorizadas** as URLs onde o app vai rodar, por exemplo `http://localhost:8080` e a URL publicada.
-4. Copie o Client ID para `GOOGLE_CLIENT_ID` em `js/config.js`.
+4. Para o site publicado, cadastre o Client ID no secret `GOOGLE_CLIENT_ID` (veja acima). Para testar localmente, cole em `GOOGLE_CLIENT_ID` no `js/config.js`, sem fazer commit.
 
 O escopo padrão é `drive` (ver e baixar arquivos que já existem no Drive). Ele é um escopo restrito: em modo de teste funciona para até 100 usuários de teste, mas para abrir ao público o Google exige verificação. Se só precisar dos arquivos criados pelo próprio app, troque para `drive.file` em `js/config.js`.
 
@@ -79,6 +82,8 @@ js/config.js   # Client ID do Google e nomes da pasta/arquivo no Drive
 js/store.js    # dados, persistência e regras (progresso, previsão, ligação atividade ↔ estágio)
 js/drive.js    # login Google (Google Identity Services) e API do Drive v3
 js/app.js      # telas, rotas e formulários
+scripts/inject-config.js       # injeta o Client ID no build
+.github/workflows/pages.yml    # deploy no GitHub Pages
 ```
 
 ## Próximos passos sugeridos
