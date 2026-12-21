@@ -10,8 +10,11 @@ Protótipo de um planejador para composição de músicas em grupo. Funciona no 
 - **Músicas (CRUD)**: estágios Letra, Melodia, Estrutura, Gravação de voz, Bateria, Guitarra, Baixo e Publicação. Cada música mostra a porcentagem concluída e a previsão de data para cada estágio pendente, calculada a partir da data de entrega.
 - **Shows (CRUD)**: nome, data, horário, local e atividades livres ligadas ao show.
 - **Atividades (CRUD)**: podem ser de uma música, de um show ou não relacionadas. Uma atividade ligada a um estágio de música marca o estágio como feito quando vai para *Concluído* (e o contrário também).
-- **Google Drive**: login com Google, pasta `PlazaPlanner` criada no seu Drive, subpastas por música e por show, upload (com arrastar e soltar), download, busca em todo o Drive e cópia de arquivos para a pasta do app.
-- **Dados**: salvos no navegador (localStorage). Com login, dá para salvar e carregar um `plazaplanner-dados.json` na pasta do Drive, para a banda usar a mesma base. Também exporta e importa JSON.
+- **Login com Google**: é a primeira tela do app. Depois do login, o app acha (ou cria) a pasta `ComposePlanner` no Drive e o arquivo `plazaplanner-dados.json` dentro dela.
+- **Dados no Drive**: músicas, shows e atividades ficam nesse JSON, que é a fonte dos dados. Cada alteração é salva sozinha, e a cada 30 segundos o app busca o que o resto da banda mudou. O navegador guarda só uma cópia (cache).
+- **Edições simultâneas**: o app junta as versões item a item (vale a edição mais recente de cada música, show ou atividade, e exclusões são lembradas), então duas pessoas editando ao mesmo tempo não apagam o trabalho uma da outra.
+- **Banda**: o botão *Compartilhar com a banda* (tela Drive) dá acesso de edição à pasta para um e-mail. Quem recebe a pasta compartilhada e entra no app passa a usar a mesma pasta e o mesmo arquivo. Se a pessoa tiver mais de uma pasta `ComposePlanner`, o app pergunta qual usar.
+- **Arquivos**: subpastas por música e por show, upload (com arrastar e soltar), download, busca em todo o Drive e cópia de arquivos para a pasta da banda. Também exporta e importa JSON.
 
 ### Como a previsão funciona
 
@@ -25,7 +28,7 @@ npx http-server -p 8080 .
 python3 -m http.server 8080
 ```
 
-Abra http://localhost:8080. O app já vem com dados de exemplo (dá para apagar em Drive → Dados do planejador).
+Abra http://localhost:8080. Sem `GOOGLE_CLIENT_ID`, a tela de login oferece um *modo demonstração*, com dados de exemplo salvos só no navegador.
 
 ## Publicar no GitHub Pages
 
@@ -81,6 +84,7 @@ css/style.css
 js/config.js   # Client ID do Google e nomes da pasta/arquivo no Drive
 js/store.js    # dados, persistência e regras (progresso, previsão, ligação atividade ↔ estágio)
 js/drive.js    # login Google (Google Identity Services) e API do Drive v3
+js/sync.js     # sincronização do JSON da banda no Drive (salvar, buscar, juntar)
 js/app.js      # telas, rotas e formulários
 scripts/inject-config.js       # injeta o Client ID no build
 .github/workflows/pages.yml    # deploy no GitHub Pages

@@ -44,7 +44,7 @@
   }
 
   function emptyData() {
-    return { version: 1, updatedAt: new Date().toISOString(), songs: [], shows: [], activities: [] };
+    return { version: 1, updatedAt: new Date().toISOString(), songs: [], shows: [], activities: [], deleted: {} };
   }
 
   function seedData() {
@@ -85,10 +85,35 @@
   }
 
   const listeners = new Set();
-  function save() {
-    data.updatedAt = new Date().toISOString();
+  const now = () => new Date().toISOString();
+  const touch = item => { if (item) item.updatedAt = now(); return item; };
+
+  // origin: 'local' quando alguém editou aqui, 'remote' quando veio do Drive.
+  function save(origin = 'local') {
+    if (origin === 'local') data.updatedAt = now();
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-    listeners.forEach(fn => fn(data));
+    listeners.forEach(fn => fn(data, origin));
+  }
+
+  // Junta duas versões dos dados item a item: vale a edição mais recente de
+  // cada música/show/atividade, e exclusões são lembradas em "deleted".
+  function mergeData(a, b) {
+    const out = emptyData();
+    out.deleted = { ...(a.deleted || {}), ...(b.deleted || {}) };
+    Object.keys(b.deleted || {}).forEach(id => {
+      if (a.deleted && a.deleted[id] > b.deleted[id]) out.deleted[id] = a.deleted[id];
+    });
+    const stamp = x => x.updatedAt || x.createdAt || '';
+    ['songs', 'shows', 'activities'].forEach(col => {
+      const map = new Map();
+      [...(a[col] || []), ...(b[col] || [])].forEach(item => {
+        const cur = map.get(item.id);
+        if (!cur || stamp(item) > stamp(cur)) map.set(item.id, item);
+      });
+      out[col] = [...map.values()].filter(item => !(out.deleted[item.id] && out.deleted[item.id] >= stamp(item)));
+    });
+    out.updatedAt = [a.updatedAt, b.updatedAt].filter(Boolean).sort().pop() || now();
+    return out;
   }
 
   // ---------- Regras de músicas ----------
@@ -138,9 +163,10 @@
   function get(col, id) { return list(col).find(x => x.id === id); }
   function upsert(col, item) {
     const arr = list(col);
+    touch(item);
     if (!item.id) {
       item.id = uid();
-      item.createdAt = new Date().toISOString();
+      item.createdAt = item.updatedAt;
       arr.push(item);
     } else {
       const i = arr.findIndex(x => x.id === item.id);
@@ -152,11 +178,13 @@
   }
   function remove(col, id) {
     data[collections[col]] = list(col).filter(x => x.id !== id);
+    data.deleted = data.deleted || {};
+    data.deleted[id] = now();
     if (col === 'songs' || col === 'shows') {
       // Atividades de algo excluído passam a ser "não relacionadas".
       const type = col === 'songs' ? 'song' : 'show';
       data.activities.forEach(a => {
-        if (a.relType === type && a.relId === id) { a.relType = 'none'; a.relId = ''; a.stage = ''; }
+        if (a.relType === type && a.relId === id) { a.relType = 'none'; a.relId = ''; a.stage = ''; touch(a); }
       });
     }
     save();
@@ -170,17 +198,18 @@
     const song = get('songs', act.relId);
     if (!song) return;
     song.stages = song.stages || {};
-    if (act.status === 'done') song.stages[act.stage] = true;
+    if (act.status === 'done' && !song.stages[act.stage]) { song.stages[act.stage] = true; touch(song); }
   }
   function setStage(songId, stageKey, value) {
     const song = get('songs', songId);
     if (!song) return;
     song.stages = song.stages || {};
     song.stages[stageKey] = value;
+    touch(song);
     data.activities.forEach(a => {
       if (a.relType === 'song' && a.relId === songId && a.stage === stageKey) {
-        if (value) a.status = 'done';
-        else if (a.status === 'done') a.status = 'doing';
+        if (value) { a.status = 'done'; touch(a); }
+        else if (a.status === 'done') { a.status = 'doing'; touch(a); }
       }
     });
     save();
@@ -189,10 +218,11 @@
     const a = get('activities', id);
     if (!a) return;
     a.status = status;
+    touch(a);
     syncStageFromActivity(a);
     if (a.relType === 'song' && a.stage && status !== 'done') {
       const song = get('songs', a.relId);
-      if (song && song.stages) song.stages[a.stage] = false;
+      if (song && song.stages && song.stages[a.stage]) { song.stages[a.stage] = false; touch(song); }
     }
     save();
   }
@@ -209,7 +239,7 @@
       if (exists) return;
       data.activities.push({
         id: uid(), title: `${s.label} — ${song.title}`, status: 'todo', relType: 'song', relId: songId,
-        stage: s.key, dueDate: fc[s.key].date || '', description: '', createdAt: new Date().toISOString()
+        stage: s.key, dueDate: fc[s.key].date || '', description: '', createdAt: now(), updatedAt: now()
       });
       created++;
     });
@@ -247,18 +277,29 @@
     if (!obj || !Array.isArray(obj.songs) || !Array.isArray(obj.shows) || !Array.isArray(obj.activities)) {
       throw new Error('Arquivo inválido');
     }
+    const prev = data;
     data = { ...emptyData(), ...obj };
+    // Quem já tinha os itens antigos no Drive também precisa saber que saíram.
+    data.deleted = { ...(data.deleted || {}) };
+    ['songs', 'shows', 'activities'].forEach(col => (prev[col] || []).forEach(x => {
+      if (!data[col].some(y => y.id === x.id)) data.deleted[x.id] = now();
+    }));
+    ['songs', 'shows', 'activities'].forEach(col => data[col].forEach(touch));
     save();
   }
-  function resetDemo() { data = seedData(); save(); }
-  function clearAll() { data = emptyData(); save(); }
+  function resetDemo() { importData(seedData()); }
+  function clearAll() { importData(emptyData()); }
+  // Dados vindos do Drive: substituem o cache local sem disparar novo envio.
+  function applyRemote(obj) { data = { ...emptyData(), ...obj }; save('remote'); }
+  function mergeRemote(obj) { data = mergeData(data, obj); save('remote'); return data; }
+  function isEmpty() { return !data.songs.length && !data.shows.length && !data.activities.length; }
 
   window.Store = {
     STAGES, STATUSES, RECORDING_STAGES,
     todayISO, toISO, parseISO, addDays, diffDays,
     list, get, upsert, remove, setStage, moveActivity, generateStageActivities,
     songProgress, songForecast, nextStage, relationLabel, calendarEvents,
-    exportData, importData, resetDemo, clearAll,
+    exportData, importData, resetDemo, clearAll, applyRemote, mergeRemote, mergeData, isEmpty,
     onChange: fn => listeners.add(fn),
     get updatedAt() { return data.updatedAt; }
   };

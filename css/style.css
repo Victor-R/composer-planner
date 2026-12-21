@@ -59,7 +59,7 @@ code { background: var(--bg); padding: 1px 6px; border-radius: 6px; font-size: .
 .account-user img, .avatar { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--accent2); }
 .account-name { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: .88rem; overflow: hidden; }
 .account-name small { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.account-hint { display: block; padding: 10px 12px; border-radius: 10px; border: 1px dashed var(--line); color: var(--muted); text-decoration: none; font-size: .9rem; }
+.account-hint { display: block; width: 100%; background: none; cursor: pointer; text-align: left; padding: 10px 12px; border-radius: 10px; border: 1px dashed var(--line); color: var(--muted); text-decoration: none; font-size: .9rem; }
 
 .main { min-width: 0; padding: 22px 28px 40px; }
 .topbar { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
@@ -289,6 +289,38 @@ dialog::backdrop { background: rgba(5, 3, 12, .65); backdrop-filter: blur(3px); 
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.error { border-color: var(--danger); }
+
+/* ---------- Login ---------- */
+[hidden] { display: none !important; }
+.login { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
+.login-card {
+  width: min(440px, 100%); text-align: center; padding: 34px 28px; border-radius: 22px;
+  background: linear-gradient(180deg, var(--panel), rgba(34, 27, 59, .75)); border: 1px solid var(--line); box-shadow: var(--shadow);
+}
+.login-brand h1 { font-size: 1.8rem; margin: 14px 0 6px; }
+.login-brand p { color: var(--muted); margin: 0 0 22px; }
+.brand-mark.big { width: 64px; height: 64px; font-size: 2rem; border-radius: 18px; margin: 0 auto; }
+.login-text { margin: 0 0 18px; }
+.login-small { color: var(--muted); font-size: .82rem; margin: 16px 0 0; }
+.login-error { color: var(--danger); font-size: .9rem; margin: 14px 0 0; }
+.login .btn.google { width: 100%; }
+.folder-choices { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.folder-choices .btn { width: 100%; justify-content: flex-start; white-space: normal; }
+.folder-choices small { display: block; color: var(--muted); font-weight: 400; }
+.spinner { width: 36px; height: 36px; margin: 6px auto 14px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- Status de sincronização ---------- */
+.sync-status { order: 3; }
+.topbar h1 { order: 1; }
+.topbar-actions { order: 4; }
+.sync { border: 1px solid var(--line); background: var(--bg2); color: var(--muted); border-radius: 99px; padding: 4px 11px; font-size: .78rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.sync-saved { color: var(--ok); }
+.sync-saving { color: var(--gravacao); }
+.sync-error { color: var(--danger); border-color: var(--danger); }
+.sync-demo { cursor: default; }
+.members ul { list-style: none; padding: 0; margin: 6px 0 0; font-size: .9rem; }
+.members li { padding: 3px 0; }
 
 /* ---------- Tablet ---------- */
 @media (max-width: 1100px) {

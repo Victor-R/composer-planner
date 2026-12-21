@@ -199,6 +199,7 @@
     document.title = `${r.title} · PlazaPlanner`;
     r.render($('#view'), $('#page-actions'));
     renderAccount();
+    syncBadge();
   }
 
   function addAction(container, label, onClick, cls = 'primary') {
@@ -530,30 +531,131 @@
     });
   }
 
-  // ---------- Google Drive ----------
+  // ---------- Login e conta Google ----------
+  const DEMO_KEY = 'plazaplanner:demo';
+  const isDemo = () => !D.configured() && sessionStorage.getItem(DEMO_KEY) === '1';
+  const appReady = () => isDemo() || Boolean(D.isSignedIn() && Sync.state.folder && Sync.state.status !== 'loading');
+  const ROOT_NAME = (window.APP_CONFIG && window.APP_CONFIG.ROOT_FOLDER_NAME) || 'ComposePlanner';
+  const login = { step: 'start', error: '', folders: [] };
+
   function renderAccount() {
     const el = $('#account');
-    if (!D.configured()) { el.innerHTML = `<a class="account-hint" href="#/drive">☁ Configurar Google</a>`; return; }
-    if (D.isSignedIn()) {
-      const u = D.user || {};
-      el.innerHTML = `<div class="account-user">${u.picture ? `<img src="${esc(u.picture)}" alt="" referrerpolicy="no-referrer">` : '<span class="avatar">G</span>'}
-        <span class="account-name">${esc(u.name || 'Conectado')}<small>${esc(u.email || '')}</small></span>
-        <button class="icon-btn small" id="signout" title="Sair" aria-label="Sair">⎋</button></div>`;
-      $('#signout').onclick = () => { D.signOut(); ui.driveFiles = null; ui.driveStack = []; toast('Você saiu da conta Google'); };
-    } else {
-      el.innerHTML = `<button class="btn google" id="signin">${googleIcon()} Entrar com Google</button>`;
-      $('#signin').onclick = doSignIn;
+    if (isDemo()) {
+      el.innerHTML = `<button class="account-hint" id="leave-demo">Modo demonstração · sair</button>`;
+      $('#leave-demo').onclick = () => { sessionStorage.removeItem(DEMO_KEY); boot(); };
+      return;
     }
+    const u = D.user || {};
+    el.innerHTML = `<div class="account-user">${u.picture ? `<img src="${esc(u.picture)}" alt="" referrerpolicy="no-referrer">` : '<span class="avatar">G</span>'}
+      <span class="account-name">${esc(u.name || 'Conectado')}<small>${esc(u.email || '')}</small></span>
+      <button class="btn small ghost" id="signout">Sair</button></div>`;
+    $('#signout').onclick = signOut;
   }
-  const googleIcon = () => '<svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
+
+  function signOut() {
+    const leave = () => {
+      Sync.stop({ forget: true });
+      D.signOut();
+      ui.driveFiles = null; ui.driveStack = [];
+      login.step = 'start';
+      boot();
+    };
+    if (Sync.hasPending) {
+      Sync.saveNow().then(leave);
+    } else leave();
+  }
+
+  function syncBadge() {
+    const el = $('#sync-status');
+    if (!el) return;
+    if (isDemo()) { el.innerHTML = '<span class="sync sync-demo">Só neste navegador</span>'; return; }
+    const st = Sync.state;
+    const map = {
+      saving: ['sync-saving', '☁ Salvando…'],
+      saved: ['sync-saved', '☁ Salvo no Drive'],
+      error: ['sync-error', '⚠ Erro ao salvar · tentar de novo'],
+      loading: ['sync-saving', '☁ Carregando…'],
+      idle: ['', '']
+    };
+    const [cls, label] = map[st.status] || map.idle;
+    const title = st.status === 'error' ? st.message : st.lastSavedAt ? `Última gravação: ${new Date(st.lastSavedAt).toLocaleString('pt-BR')}${st.lastEditor ? ' por ' + st.lastEditor : ''}` : '';
+    el.innerHTML = label ? `<button class="sync ${cls}" title="${esc(title)}">${label}</button>` : '';
+    const b = $('button', el);
+    if (b) b.onclick = () => Sync.saveNow();
+  }
+
+  const googleIcon = () => '<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
+
+  // Tela de login: aparece antes de tudo enquanto não houver conta Google conectada.
+  function renderLogin() {
+    const el = $('#login');
+    const brand = `<div class="login-brand"><span class="brand-mark big">♪</span><h1>PlazaPlanner</h1><p>Planeje, organize e compartilhe as composições da banda.</p></div>`;
+    let body = '';
+    if (!D.configured()) {
+      body = `<p class="login-text">O login com Google ainda não está configurado neste endereço (falta o <code>GOOGLE_CLIENT_ID</code>). Veja o README para configurar.</p>
+        <button class="btn ghost big" id="demo">Usar modo demonstração</button>
+        <p class="login-small">No modo demonstração os dados ficam só neste navegador.</p>`;
+    } else if (login.step === 'working') {
+      body = `<div class="spinner" aria-hidden="true"></div><p class="login-text">${esc(Sync.state.message || 'Conectando…')}</p>`;
+    } else if (login.step === 'choose') {
+      body = `<p class="login-text">Encontrei mais de uma pasta <strong>${esc(ROOT_NAME)}</strong> no seu Drive. Qual é a da sua banda?</p>
+        <ul class="folder-choices">${login.folders.map((f, i) => `<li><button class="btn ghost" data-folder="${i}">📁 <span>${esc(f.name)}<small>${f.ownedByMe ? 'Sua' : 'De ' + esc((f.owners && f.owners[0] && (f.owners[0].displayName || f.owners[0].emailAddress)) || 'outra pessoa')}${f.modifiedTime ? ' · alterada em ' + new Date(f.modifiedTime).toLocaleDateString('pt-BR') : ''}</small></span></button></li>`).join('')}</ul>`;
+    } else {
+      body = `<p class="login-text">Entre com sua conta Google. O app usa a pasta <strong>${esc(ROOT_NAME)}</strong> do seu Drive para guardar os dados e os arquivos da banda. Se ela ainda não existir, ela é criada agora.</p>
+        <button class="btn google big" id="google-login">${googleIcon()} Entrar com Google</button>
+        ${login.error ? `<p class="login-error">${esc(login.error)}</p>` : ''}
+        <p class="login-small">Se alguém da banda já compartilhou a pasta ${esc(ROOT_NAME)} com você, o app usa a dela.</p>`;
+    }
+    el.innerHTML = `<div class="login-card">${brand}${body}</div>`;
+    const demo = $('#demo');
+    if (demo) demo.onclick = () => { sessionStorage.setItem(DEMO_KEY, '1'); boot(); };
+    const g = $('#google-login');
+    if (g) g.onclick = doSignIn;
+    $$('[data-folder]', el).forEach(b => b.onclick = () => connect(login.folders[+b.dataset.folder].id));
+  }
 
   async function doSignIn() {
-    try { await D.signIn(); toast('Conectado ao Google'); }
-    catch (e) { toast(e.message, 'error'); }
+    login.error = '';
+    try {
+      await D.signIn();
+      await afterSignIn();
+    } catch (e) {
+      login.step = 'start'; login.error = e.message; boot();
+    }
   }
 
+  async function afterSignIn() {
+    login.step = 'working'; renderLogin();
+    if (!D.getRootId()) {
+      const folders = await D.findAppFolders();
+      if (folders.length > 1) { login.folders = folders; login.step = 'choose'; renderLogin(); return; }
+      if (folders.length === 1) D.setRootId(folders[0].id);
+    }
+    await connect();
+  }
+
+  async function connect(folderId) {
+    login.step = 'working'; renderLogin();
+    try {
+      await Sync.start(folderId);
+      login.step = 'start';
+      boot();
+    } catch (e) {
+      login.step = 'start'; login.error = e.message; boot();
+    }
+  }
+
+  // Decide entre a tela de login e o app.
+  function boot() {
+    const ready = appReady();
+    $('#login').hidden = ready;
+    $('.app').hidden = !ready;
+    if (ready) render(); else renderLogin();
+  }
+
+  // ---------- Google Drive ----------
   async function openItemFolder(group, item, col, folderName) {
-    if (!D.configured() || !D.isSignedIn()) { toast('Entre com o Google para usar o Drive', 'error'); location.hash = '#/drive'; return; }
+    if (isDemo()) { toast('O Drive não está disponível no modo demonstração', 'error'); return; }
     try {
       toast('Abrindo pasta no Drive…');
       let folder = null;
@@ -575,35 +677,18 @@
   }
 
   function renderDrive(view, actions) {
-    if (!D.configured()) {
-      view.innerHTML = `<section class="card setup">
-        <h3>Conectar ao Google Drive</h3>
-        <p>O planejador já funciona sem login, salvando os dados neste navegador. Para entrar com o Google e usar o Drive, falta um <strong>Client ID OAuth</strong>:</p>
-        <ol>
-          <li>No <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener">Google Cloud Console</a>, crie um projeto e ative a <strong>Google Drive API</strong>.</li>
-          <li>Em <em>Google Auth Platform → Público-alvo</em>, deixe como <strong>Externo / Em teste</strong> e adicione os e-mails da banda como usuários de teste.</li>
-          <li>Em <em>Clientes</em>, crie um cliente do tipo <strong>Aplicativo da Web</strong> e adicione a URL deste site em <strong>Origens JavaScript autorizadas</strong> (ex.: <code>${esc(location.origin)}</code>).</li>
-          <li>Copie o Client ID para <code>GOOGLE_CLIENT_ID</code> em <code>js/config.js</code> e recarregue a página.</li>
-        </ol>
-        <p class="muted">O passo a passo completo está no README.md.</p>
-      </section>${dataCard()}`;
-      bindDataCard(view);
-      return;
-    }
-    if (!D.isSignedIn()) {
+    if (isDemo()) {
       view.innerHTML = `<section class="card setup center">
-        <h3>Entre com sua conta Google</h3>
-        <p>Assim o app cria a pasta <strong>PlazaPlanner</strong> no seu Drive para guardar letras, demos e gravações, e você pode baixar arquivos que já estão lá.</p>
-        <button class="btn google big" id="signin2">${googleIcon()} Entrar com Google</button>
+        <h3>Google Drive indisponível no modo demonstração</h3>
+        <p>Configure o <code>GOOGLE_CLIENT_ID</code> (veja o README) para entrar com o Google e usar a pasta da banda no Drive.</p>
       </section>${dataCard()}`;
-      $('#signin2').onclick = doSignIn;
       bindDataCard(view);
       return;
     }
 
     addAction(actions, '⬆ Enviar arquivos', () => $('#file-input').click());
     const tabs = `<div class="tabs">
-      <button class="tab ${ui.driveTab === 'app' ? 'active' : ''}" data-tab="app">Pasta do app</button>
+      <button class="tab ${ui.driveTab === 'app' ? 'active' : ''}" data-tab="app">Pasta da banda</button>
       <button class="tab ${ui.driveTab === 'all' ? 'active' : ''}" data-tab="all">Meu Drive</button>
     </div>`;
     const crumbs = ui.driveStack.map((f, i) => `<button class="crumb" data-crumb="${i}">${esc(f.name)}</button>`).join('<span class="sep">/</span>');
@@ -690,8 +775,8 @@
           <small>${f.modifiedTime ? new Date(f.modifiedTime).toLocaleDateString('pt-BR') : ''}${f.size ? ' · ' + fmtSize(f.size) : ''}</small></span>
         <span class="file-actions">
           ${folder ? '' : '<button class="btn small ghost" data-dl>Baixar</button>'}
-          ${!inApp && !folder ? '<button class="btn small ghost" data-copy title="Copiar para a pasta do app">Copiar p/ app</button>' : ''}
-          ${inApp ? '<button class="icon-btn small danger" data-trash aria-label="Mover para a lixeira">🗑</button>' : ''}
+          ${!inApp && !folder ? '<button class="btn small ghost" data-copy title="Copiar para a pasta da banda">Copiar p/ banda</button>' : ''}
+          ${inApp && f.name !== window.APP_CONFIG.DATA_FILE_NAME ? '<button class="icon-btn small danger" data-trash aria-label="Mover para a lixeira">🗑</button>' : ''}
         </span>
       </li>`;
     }).join('')}</ul>`;
@@ -705,7 +790,7 @@
       const dl = $('[data-dl]', li);
       if (dl) dl.onclick = async () => { dl.disabled = true; dl.textContent = 'Baixando…'; try { await D.download(f); } catch (e) { toast(e.message, 'error'); } dl.disabled = false; dl.textContent = 'Baixar'; };
       const cp = $('[data-copy]', li);
-      if (cp) cp.onclick = async () => { try { const root = await D.ensureRootFolder(); await D.copyTo(f.id, root.id); toast(`"${f.name}" copiado para PlazaPlanner`); } catch (e) { toast(e.message, 'error'); } };
+      if (cp) cp.onclick = async () => { try { const root = await D.ensureRootFolder(); await D.copyTo(f.id, root.id); toast(`"${f.name}" copiado para ${ROOT_NAME}`); } catch (e) { toast(e.message, 'error'); } };
       const tr = $('[data-trash]', li);
       if (tr) tr.onclick = () => confirmDelete(f.name, async () => { try { await D.trash(f.id); toast('Movido para a lixeira do Drive'); loadDrive(); } catch (e) { toast(e.message, 'error'); } });
     });
@@ -729,44 +814,90 @@
     loadDrive();
   }
 
-  // Cartão de dados: backup local e sincronização via Drive.
+  // Cartão de dados: onde os dados ficam, compartilhamento e backup.
   function dataCard() {
-    const signed = D.configured() && D.isSignedIn();
+    const st = Sync.state;
+    const folder = st.folder;
     return `<section class="card data-card">
-      <h3>Dados do planejador</h3>
-      <p class="muted">Os dados ficam salvos neste navegador. ${signed ? 'Salve no Drive para a banda usar a mesma base: compartilhe a pasta PlazaPlanner com eles.' : 'Entre com o Google para salvar no Drive e compartilhar com a banda.'}</p>
+      <h3>Dados da banda</h3>
+      ${isDemo()
+        ? '<p class="muted">Modo demonstração: os dados ficam só neste navegador.</p>'
+        : `<p class="muted">Músicas, shows e atividades ficam no arquivo <code>${esc(window.APP_CONFIG.DATA_FILE_NAME)}</code> da pasta
+          ${folder ? `<a href="https://drive.google.com/drive/folders/${esc(folder.id)}" target="_blank" rel="noopener">${esc(folder.name)}</a>` : esc(ROOT_NAME)} no Drive.
+          Cada alteração é salva sozinha e, a cada 30 segundos, o app busca o que o resto da banda mudou.
+          ${st.lastSavedAt ? `Última gravação: ${new Date(st.lastSavedAt).toLocaleString('pt-BR')}${st.lastEditor ? ' por ' + esc(st.lastEditor) : ''}.` : ''}</p>
+          <div id="members" class="members"></div>`}
       <div class="card-actions">
-        ${signed ? '<button class="btn small primary" data-data="save">☁ Salvar no Drive</button><button class="btn small ghost" data-data="load">☁ Carregar do Drive</button>' : ''}
+        ${isDemo() ? '' : '<button class="btn small primary" data-data="share">Compartilhar com a banda</button><button class="btn small ghost" data-data="pull">↻ Buscar mudanças</button>'}
         <button class="btn small ghost" data-data="export">Exportar JSON</button>
         <label class="btn small ghost">Importar JSON<input type="file" accept="application/json,.json" data-data="import" hidden></label>
         <span class="spacer"></span>
-        <button class="btn small ghost" data-data="demo">Restaurar exemplo</button>
+        ${isDemo() ? '<button class="btn small ghost" data-data="demo">Restaurar exemplo</button>' : ''}
         <button class="btn small ghost danger" data-data="clear">Apagar tudo</button>
       </div>
     </section>`;
   }
+
+  async function loadMembers(view) {
+    const box = $('#members', view);
+    if (!box || !Sync.state.folder) return;
+    try {
+      const perms = await D.listPermissions(Sync.state.folder.id);
+      const people = perms.filter(p => p.emailAddress);
+      box.innerHTML = people.length ? `<small class="muted">Com acesso à pasta:</small><ul>${people.map(p => `<li>${esc(p.displayName || p.emailAddress)} <small class="muted">${esc(p.emailAddress)} · ${p.role === 'owner' ? 'dono' : p.role === 'writer' ? 'pode editar' : 'pode ver'}</small></li>`).join('')}</ul>` : '';
+    } catch (e) { box.innerHTML = ''; }
+  }
+
+  function shareForm() {
+    openForm({
+      title: 'Compartilhar com a banda',
+      fields: [
+        { name: 'msg', type: 'hint', html: `A pessoa recebe um e-mail do Google e passa a poder editar a pasta <strong>${esc(ROOT_NAME)}</strong>: dados, letras, demos e gravações. Ela também precisa estar na lista de usuários de teste do app no Google Cloud enquanto ele estiver em modo de teste.` },
+        { name: 'email', label: 'E-mail (Google) da pessoa', type: 'email', required: true, placeholder: 'nome@gmail.com' }
+      ],
+      submitLabel: 'Compartilhar',
+      onSubmit: v => {
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email)) { toast('E-mail inválido', 'error'); return false; }
+        D.shareFolder(Sync.state.folder.id, v.email)
+          .then(() => { toast(`Pasta compartilhada com ${v.email}`); if (currentRoute() === 'drive') render(); })
+          .catch(e => toast(e.message, 'error'));
+      }
+    });
+  }
+
   function bindDataCard(view) {
+    loadMembers(view);
     $$('[data-data]', view).forEach(el => {
       const k = el.dataset.data;
       if (k === 'import') { el.onchange = async e => { const f = e.target.files[0]; if (!f) return; try { S.importData(JSON.parse(await f.text())); toast('Dados importados'); } catch (err) { toast(err.message, 'error'); } }; return; }
       el.onclick = async () => {
         try {
-          if (k === 'save') { el.disabled = true; await D.saveData(S.exportData()); toast('Dados salvos no Drive'); el.disabled = false; }
-          if (k === 'load') confirmDelete('os dados deste navegador e substituí-los pelos do Drive', async () => { try { S.importData(await D.loadData()); toast('Dados carregados do Drive'); } catch (e) { toast(e.message, 'error'); } });
+          if (k === 'share') shareForm();
+          if (k === 'pull') { await Sync.pull(); toast('Dados atualizados'); }
           if (k === 'export') {
             const blob = new Blob([JSON.stringify(S.exportData(), null, 2)], { type: 'application/json' });
             const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `plazaplanner-${S.todayISO()}.json`; a.click();
           }
           if (k === 'demo') confirmDelete('os dados atuais e restaurar o exemplo', () => { S.resetDemo(); toast('Exemplo restaurado'); });
-          if (k === 'clear') confirmDelete('todas as músicas, shows e atividades', () => { S.clearAll(); toast('Tudo apagado'); });
-        } catch (e) { el.disabled = false; toast(e.message, 'error'); }
+          if (k === 'clear') confirmDelete(isDemo() ? 'todas as músicas, shows e atividades' : 'todas as músicas, shows e atividades da banda (para todo mundo)', () => { S.clearAll(); toast('Tudo apagado'); });
+        } catch (e) { toast(e.message, 'error'); }
       };
     });
   }
 
   // ---------- Inicialização ----------
-  S.onChange(() => render());
-  D.onChange(() => render());
-  window.addEventListener('hashchange', render);
-  render();
+  S.onChange(() => { if (appReady()) render(); });
+  Sync.onChange(() => { syncBadge(); if (Sync.state.status === 'loading' && !appReady()) renderLogin(); });
+  // Login expirou: volta para a tela de login sem perder o que está no cache.
+  function checkSession() {
+    if (!isDemo() && !D.isSignedIn() && !$('.app').hidden) {
+      Sync.stop(); login.step = 'start'; login.error = 'Sua sessão do Google expirou. Entre de novo para continuar.'; boot();
+    }
+  }
+  D.onChange(checkSession);
+  setInterval(checkSession, 60000);
+  window.addEventListener('hashchange', () => { if (appReady()) render(); });
+
+  if (D.configured() && D.isSignedIn()) afterSignIn().catch(e => { login.step = 'start'; login.error = e.message; boot(); });
+  else boot();
 })();

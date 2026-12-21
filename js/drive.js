@@ -57,13 +57,14 @@
             const u = await r.json();
             user = { name: u.name, email: u.email, picture: u.picture };
           } catch (e) { user = { name: 'Conta Google' }; }
+          if (user.email) localStorage.setItem('plazaplanner:lastEmail', user.email);
           persistToken();
           emit();
           resolve(user);
         },
         error_callback: (err) => reject(new Error(err && err.message ? err.message : 'Login cancelado.'))
       });
-      tokenClient.requestAccessToken({ prompt: '' });
+      tokenClient.requestAccessToken({ prompt: '', login_hint: (user && user.email) || localStorage.getItem('plazaplanner:lastEmail') || undefined });
     });
   }
 
@@ -129,18 +130,38 @@
     return (await findFolder(name, parentId)) || createFolder(name, parentId);
   }
 
-  // Pasta principal do app no Drive ("PlazaPlanner").
+  // Pasta principal da banda no Drive ("ComposePlanner"). Pode ser uma pasta
+  // criada por você ou uma que outra pessoa da banda compartilhou com você.
+  const ROOT_NAME = () => cfg.ROOT_FOLDER_NAME || 'ComposePlanner';
+  const getRootId = () => localStorage.getItem(LS_FOLDER);
+  const setRootId = id => id ? localStorage.setItem(LS_FOLDER, id) : localStorage.removeItem(LS_FOLDER);
+
+  async function getFolder(id) {
+    const r = await api(`/files/${id}?fields=id,name,webViewLink,trashed,ownedByMe,owners(displayName,emailAddress)&supportsAllDrives=true`);
+    return r.json();
+  }
+
+  async function findAppFolders() {
+    const parts = [`mimeType = '${FOLDER_MIME}'`, `name = '${q(ROOT_NAME())}'`, 'trashed = false'];
+    const params = new URLSearchParams({
+      q: parts.join(' and '), pageSize: '20', supportsAllDrives: 'true', includeItemsFromAllDrives: 'true',
+      fields: 'files(id,name,webViewLink,ownedByMe,modifiedTime,owners(displayName,emailAddress))'
+    });
+    const r = await api(`/files?${params}`);
+    return (await r.json()).files;
+  }
+
   async function ensureRootFolder() {
-    const cached = localStorage.getItem(LS_FOLDER);
+    const cached = getRootId();
     if (cached) {
       try {
-        const r = await api(`/files/${cached}?fields=id,name,webViewLink,trashed`);
-        const f = await r.json();
+        const f = await getFolder(cached);
         if (!f.trashed) return f;
-      } catch (e) { /* recria abaixo */ }
+      } catch (e) { /* procura de novo abaixo */ }
     }
-    const f = await ensureFolder(cfg.ROOT_FOLDER_NAME || 'PlazaPlanner');
-    localStorage.setItem(LS_FOLDER, f.id);
+    const found = await findAppFolders();
+    const f = found.find(x => x.ownedByMe) || found[0] || await createFolder(ROOT_NAME());
+    setRootId(f.id);
     return f;
   }
 
@@ -206,26 +227,50 @@
     });
   }
 
-  // Salva/carrega os dados do planejador como JSON na pasta do app,
-  // para a banda inteira usar a mesma base (basta compartilhar a pasta).
-  async function saveData(obj) {
-    const root = await ensureRootFolder();
-    const name = cfg.DATA_FILE_NAME;
-    const existing = (await listFiles({ parentId: root.id })).files.find(f => f.name === name);
-    const meta = existing ? {} : { name, parents: [root.id], mimeType: 'application/json' };
-    const boundary = 'cp' + Math.random().toString(36).slice(2);
-    const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n` +
-      `--${boundary}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(obj, null, 2)}\r\n--${boundary}--`;
-    const url = existing ? `${UPLOAD}/files/${existing.id}?uploadType=multipart` : `${UPLOAD}/files?uploadType=multipart`;
-    await api(url, { method: existing ? 'PATCH' : 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
+  // ---------- Arquivo de dados (JSON) ----------
+  const DATA_FIELDS = 'id,name,version,parents,modifiedTime,lastModifyingUser(displayName)';
+
+  async function findDataFile(folderId) {
+    const parts = [`name = '${q(cfg.DATA_FILE_NAME)}'`, `'${q(folderId)}' in parents`, 'trashed = false'];
+    const params = new URLSearchParams({ q: parts.join(' and '), fields: `files(${DATA_FIELDS})`, orderBy: 'modifiedTime desc', supportsAllDrives: 'true', includeItemsFromAllDrives: 'true' });
+    const r = await api(`/files?${params}`);
+    return (await r.json()).files[0] || null;
   }
 
-  async function loadData() {
-    const root = await ensureRootFolder();
-    const f = (await listFiles({ parentId: root.id })).files.find(x => x.name === cfg.DATA_FILE_NAME);
-    if (!f) throw new Error('Ainda não há dados salvos no Drive.');
-    const r = await api(`/files/${f.id}?alt=media`);
+  async function dataFileMeta(id) {
+    const r = await api(`/files/${id}?fields=${DATA_FIELDS}&supportsAllDrives=true`);
     return r.json();
+  }
+
+  async function readDataFile(id) {
+    const r = await api(`/files/${id}?alt=media&supportsAllDrives=true`);
+    return r.json();
+  }
+
+  async function writeDataFile(obj, { id, folderId }) {
+    const meta = id ? {} : { name: cfg.DATA_FILE_NAME, parents: [folderId], mimeType: 'application/json' };
+    const boundary = 'pp' + Math.random().toString(36).slice(2);
+    const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n` +
+      `--${boundary}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(obj)}\r\n--${boundary}--`;
+    const url = id
+      ? `${UPLOAD}/files/${id}?uploadType=multipart&supportsAllDrives=true&fields=${DATA_FIELDS}`
+      : `${UPLOAD}/files?uploadType=multipart&supportsAllDrives=true&fields=${DATA_FIELDS}`;
+    const r = await api(url, { method: id ? 'PATCH' : 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
+    return r.json();
+  }
+
+  // Dá acesso de edição à pasta da banda para um e-mail (o Google avisa a pessoa).
+  async function shareFolder(folderId, email) {
+    const r = await api(`/files/${folderId}/permissions?sendNotificationEmail=true&supportsAllDrives=true`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'writer', type: 'user', emailAddress: email })
+    });
+    return r.json();
+  }
+
+  async function listPermissions(folderId) {
+    const r = await api(`/files/${folderId}/permissions?fields=permissions(id,emailAddress,displayName,role)&supportsAllDrives=true`);
+    return (await r.json()).permissions || [];
   }
 
   window.Drive = {
@@ -233,6 +278,7 @@
     get user() { return user; },
     onChange: fn => listeners.add(fn),
     listFiles, ensureRootFolder, ensureFolder, createFolder, upload, download, copyTo, trash,
-    saveData, loadData, FOLDER_MIME
+    getRootId, setRootId, getFolder, findAppFolders,
+    findDataFile, dataFileMeta, readDataFile, writeDataFile, shareFolder, listPermissions, FOLDER_MIME
   };
 })();
