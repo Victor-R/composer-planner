@@ -43,14 +43,34 @@
     return Math.round((parseISO(b) - parseISO(a)) / 86400000);
   }
 
+  // Coleções de itens guardadas no arquivo de dados.
+  const COLLECTIONS = ['songs', 'shows', 'activities', 'members', 'absences'];
+
   function emptyData() {
-    return { version: 1, updatedAt: new Date().toISOString(), songs: [], shows: [], activities: [], deleted: {} };
+    const d = { version: 1, updatedAt: new Date().toISOString(), band: { name: '', updatedAt: '' }, deleted: {} };
+    COLLECTIONS.forEach(c => { d[c] = []; });
+    return d;
+  }
+  // Completa dados antigos com as coleções que surgiram depois.
+  function normalize(d) {
+    const out = { ...emptyData(), ...(d || {}) };
+    COLLECTIONS.forEach(c => { if (!Array.isArray(out[c])) out[c] = []; });
+    if (!out.band || typeof out.band !== 'object') out.band = { name: '', updatedAt: '' };
+    if (!out.deleted) out.deleted = {};
+    return out;
   }
 
   function seedData() {
     const t = todayISO();
-    const s1 = uid(), s2 = uid(), sh1 = uid(), sh2 = uid();
+    const s1 = uid(), s2 = uid(), sh1 = uid(), sh2 = uid(), m1 = uid(), m2 = uid(), m3 = uid();
     const data = emptyData();
+    data.band = { name: 'Os Compositores', updatedAt: '' };
+    data.members.push(
+      { id: m1, name: 'Ana', role: 'Voz e letras' },
+      { id: m2, name: 'Bruno', role: 'Guitarra' },
+      { id: m3, name: 'Caio', role: 'Bateria' }
+    );
+    data.absences.push({ id: uid(), memberId: m3, startDate: addDays(t, 14), endDate: addDays(t, 17), reason: 'Viagem' });
     data.songs.push(
       {
         id: s1, title: 'Noite de Neon', notes: 'Primeiro single do EP.', startDate: addDays(t, -20), dueDate: addDays(t, 40),
@@ -68,18 +88,18 @@
       { id: sh2, name: 'Festival de Inverno', date: addDays(t, 34), time: '18:30', venue: 'Praça Central', notes: 'Set de 40 min.' }
     );
     data.activities.push(
-      { id: uid(), title: 'Gravar voz guia', status: 'doing', relType: 'song', relId: s1, stage: 'voz', dueDate: addDays(t, 6), description: '' },
+      { id: uid(), assigneeId: m1, title: 'Gravar voz guia', status: 'doing', relType: 'song', relId: s1, stage: 'voz', dueDate: addDays(t, 6), description: '' },
       { id: uid(), title: 'Fechar melodia do refrão', status: 'todo', relType: 'song', relId: s2, stage: 'melodia', dueDate: addDays(t, 10), description: '' },
       { id: uid(), title: 'Montar setlist', status: 'todo', relType: 'show', relId: sh1, dueDate: addDays(t, 8), description: '' },
       { id: uid(), title: 'Confirmar som e luz', status: 'done', relType: 'show', relId: sh2, dueDate: addDays(t, 20), description: '' },
-      { id: uid(), title: 'Trocar cordas da guitarra', status: 'todo', relType: 'none', relId: '', dueDate: '', description: '' }
+      { id: uid(), assigneeId: m2, title: 'Trocar cordas da guitarra', status: 'todo', relType: 'none', relId: '', dueDate: '', description: '' }
     );
     return data;
   }
 
   let data;
   try {
-    data = JSON.parse(localStorage.getItem(STORAGE_KEY) || localStorage.getItem(OLD_STORAGE_KEY)) || seedData();
+    data = normalize(JSON.parse(localStorage.getItem(STORAGE_KEY) || localStorage.getItem(OLD_STORAGE_KEY)) || seedData());
   } catch (e) {
     data = seedData();
   }
@@ -98,13 +118,15 @@
   // Junta duas versões dos dados item a item: vale a edição mais recente de
   // cada música/show/atividade, e exclusões são lembradas em "deleted".
   function mergeData(a, b) {
+    a = normalize(a); b = normalize(b);
     const out = emptyData();
     out.deleted = { ...(a.deleted || {}), ...(b.deleted || {}) };
     Object.keys(b.deleted || {}).forEach(id => {
       if (a.deleted && a.deleted[id] > b.deleted[id]) out.deleted[id] = a.deleted[id];
     });
-    const stamp = x => x.updatedAt || x.createdAt || '';
-    ['songs', 'shows', 'activities'].forEach(col => {
+    const stamp = x => (x && (x.updatedAt || x.createdAt)) || '';
+    out.band = stamp(b.band) > stamp(a.band) ? b.band : a.band;
+    COLLECTIONS.forEach(col => {
       const map = new Map();
       [...(a[col] || []), ...(b[col] || [])].forEach(item => {
         const cur = map.get(item.id);
@@ -157,7 +179,7 @@
   }
 
   // ---------- CRUD genérico ----------
-  const collections = { songs: 'songs', shows: 'shows', activities: 'activities' };
+  const collections = { songs: 'songs', shows: 'shows', activities: 'activities', members: 'members', absences: 'absences' };
 
   function list(col) { return data[collections[col]]; }
   function get(col, id) { return list(col).find(x => x.id === id); }
@@ -186,6 +208,12 @@
       data.activities.forEach(a => {
         if (a.relType === type && a.relId === id) { a.relType = 'none'; a.relId = ''; a.stage = ''; touch(a); }
       });
+    }
+    if (col === 'members') {
+      // Atividades do membro ficam sem responsável; indisponibilidades dele saem.
+      data.activities.forEach(a => { if (a.assigneeId === id) { a.assigneeId = ''; touch(a); } });
+      data.absences.filter(x => x.memberId === id).forEach(x => { data.deleted[x.id] = now(); });
+      data.absences = data.absences.filter(x => x.memberId !== id);
     }
     save();
   }
@@ -247,6 +275,10 @@
     return created;
   }
 
+  function setBandName(name) { data.band = { name, updatedAt: now() }; save(); }
+  const bandName = () => (data.band && data.band.name) || '';
+  function memberName(id) { const m = id && get('members', id); return m ? m.name : ''; }
+
   function relationLabel(act) {
     if (act.relType === 'song') { const s = get('songs', act.relId); return s ? `♫ ${s.title}` : ''; }
     if (act.relType === 'show') { const s = get('shows', act.relId); return s ? `★ ${s.name}` : ''; }
@@ -269,6 +301,14 @@
       });
     });
     data.activities.forEach(a => a.dueDate && a.status !== 'done' && ev.push({ date: a.dueDate, type: 'atividade', title: a.title, sub: relationLabel(a), ref: { col: 'activities', id: a.id } }));
+    data.absences.forEach(x => {
+      const name = memberName(x.memberId);
+      if (!name || !x.startDate) return;
+      const end = x.endDate && x.endDate >= x.startDate ? x.endDate : x.startDate;
+      for (let d = x.startDate, n = 0; d <= end && n < 366; d = addDays(d, 1), n++) {
+        ev.push({ date: d, type: 'indisponivel', title: `${name} indisponível`, sub: x.reason || '', ref: { col: 'absences', id: x.id } });
+      }
+    });
     return ev.sort((a, b) => a.date.localeCompare(b.date));
   }
 
@@ -278,19 +318,20 @@
       throw new Error('Arquivo inválido');
     }
     const prev = data;
-    data = { ...emptyData(), ...obj };
+    data = normalize(obj);
     // Quem já tinha os itens antigos no Drive também precisa saber que saíram.
     data.deleted = { ...(data.deleted || {}) };
-    ['songs', 'shows', 'activities'].forEach(col => (prev[col] || []).forEach(x => {
+    COLLECTIONS.forEach(col => (prev[col] || []).forEach(x => {
       if (!data[col].some(y => y.id === x.id)) data.deleted[x.id] = now();
     }));
-    ['songs', 'shows', 'activities'].forEach(col => data[col].forEach(touch));
+    COLLECTIONS.forEach(col => data[col].forEach(touch));
+    touch(data.band);
     save();
   }
   function resetDemo() { importData(seedData()); }
   function clearAll() { importData(emptyData()); }
   // Dados vindos do Drive: substituem o cache local sem disparar novo envio.
-  function applyRemote(obj) { data = { ...emptyData(), ...obj }; save('remote'); }
+  function applyRemote(obj) { data = normalize(obj); save('remote'); }
   function mergeRemote(obj) { data = mergeData(data, obj); save('remote'); return data; }
   function isEmpty() { return !data.songs.length && !data.shows.length && !data.activities.length; }
 
@@ -300,6 +341,7 @@
     list, get, upsert, remove, setStage, moveActivity, generateStageActivities,
     songProgress, songForecast, nextStage, relationLabel, calendarEvents,
     exportData, importData, resetDemo, clearAll, applyRemote, mergeRemote, mergeData, isEmpty,
+    COLLECTIONS, setBandName, bandName, memberName,
     onChange: fn => listeners.add(fn),
     get updatedAt() { return data.updatedAt; }
   };

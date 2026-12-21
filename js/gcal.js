@@ -11,8 +11,8 @@
   const APP_TAG = 'plazaplanner';
   const PUSH_DELAY = 4000;
   const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo';
-  // Cores do Google Agenda (colorId): 4 rosa, 9 azul, 5 amarelo, 2 verde.
-  const COLORS = { show: '4', entrega: '9', gravacao: '5', atividade: '2' };
+  // Cores do Google Agenda (colorId): 4 rosa, 9 azul, 5 amarelo, 2 verde, 8 cinza.
+  const COLORS = { show: '4', entrega: '9', gravacao: '5', atividade: '2', indisponivel: '8' };
 
   const state = { status: 'idle', message: '', lastPush: null, pushed: 0 };
   const months = new Map();   // 'AAAA-MM' -> { loading, events: [] }
@@ -112,6 +112,12 @@
       if (!a.dueDate || a.status === 'done') return;
       const rel = S.relationLabel(a);
       out.push({ key: `atividade:${a.id}`, type: 'atividade', summary: `✓ ${a.title}`, description: [rel, a.description].filter(Boolean).join('\n'), ...allDay(a.dueDate) });
+    });
+    S.list('absences').forEach(x => {
+      const name = S.memberName(x.memberId);
+      if (!name || !x.startDate) return;
+      const end = x.endDate && x.endDate >= x.startDate ? x.endDate : x.startDate;
+      out.push({ key: `ausencia:${x.id}`, type: 'indisponivel', summary: `🚫 ${name} indisponível`, description: x.reason || '', start: { date: x.startDate }, end: { date: S.addDays(end, 1) } });
     });
     return out;
   }

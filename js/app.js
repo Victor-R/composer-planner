@@ -138,6 +138,40 @@
     });
   }
 
+  function memberForm(member = {}) {
+    openForm({
+      title: member.id ? 'Editar membro' : 'Novo membro',
+      values: member,
+      fields: [
+        { name: 'name', label: 'Nome', required: true, placeholder: 'Ex.: Ana' },
+        { name: 'role', label: 'Função', placeholder: 'Ex.: Voz, guitarra, produção' }
+      ],
+      extraButtons: member.id ? [{ label: 'Excluir', cls: 'ghost danger', onClick: () => { setTimeout(() => confirmDelete(member.name, () => { S.remove('members', member.id); toast('Membro excluído'); }), 50); } }] : [],
+      onSubmit: v => { S.upsert('members', { ...member, ...v }); toast(member.id ? 'Membro atualizado' : 'Membro adicionado'); }
+    });
+  }
+
+  function absenceForm(abs = {}) {
+    const members = S.list('members');
+    if (!members.length) { toast('Cadastre os membros na página Banda primeiro', 'error'); location.hash = '#/banda'; return; }
+    openForm({
+      title: abs.id ? 'Editar indisponibilidade' : 'Membro indisponível',
+      values: { endDate: abs.startDate, ...abs },
+      fields: [
+        { name: 'memberId', label: 'Membro', type: 'select', required: true, options: members.map(m => ({ value: m.id, label: m.role ? `${m.name} (${m.role})` : m.name })) },
+        { name: 'startDate', label: 'De', type: 'date', required: true, default: ui.calSelected },
+        { name: 'endDate', label: 'Até (deixe igual para um dia só)', type: 'date', default: ui.calSelected },
+        { name: 'reason', label: 'Motivo', placeholder: 'Opcional. Ex.: viagem, trabalho' }
+      ],
+      extraButtons: abs.id ? [{ label: 'Excluir', cls: 'ghost danger', onClick: () => { S.remove('absences', abs.id); toast('Indisponibilidade excluída'); } }] : [],
+      onSubmit: v => {
+        if (v.endDate && v.endDate < v.startDate) { toast('A data final é antes da inicial', 'error'); return false; }
+        S.upsert('absences', { ...abs, ...v, endDate: v.endDate || v.startDate });
+        toast(abs.id ? 'Indisponibilidade atualizada' : 'Indisponibilidade adicionada');
+      }
+    });
+  }
+
   function relationValue(a) {
     if (a.relType === 'song' && a.relId) return `song:${a.relId}`;
     if (a.relType === 'show' && a.relId) return `show:${a.relId}`;
@@ -155,13 +189,14 @@
         { name: 'title', label: 'Título', required: true, placeholder: 'O que precisa ser feito?' },
         { name: 'rel', label: 'Relacionada a', type: 'select', options: relOptions, onInput: toggleStage },
         { name: 'stage', label: 'Estágio da música', type: 'select', options: [{ value: '', label: 'Nenhum' }].concat(S.STAGES.map(s => ({ value: s.key, label: s.label }))) },
+        { name: 'assigneeId', label: 'Responsável', type: 'select', options: [{ value: '', label: 'Ninguém' }].concat(S.list('members').map(m => ({ value: m.id, label: m.role ? `${m.name} (${m.role})` : m.name }))) },
         { name: 'status', label: 'Status', type: 'select', options: S.STATUSES.map(s => ({ value: s.key, label: s.label })) },
         { name: 'dueDate', label: 'Prazo', type: 'date' },
         { name: 'description', label: 'Descrição', type: 'textarea' }
       ],
       onSubmit: v => {
         const [relType, relId] = v.rel === 'none' ? ['none', ''] : v.rel.split(':');
-        const item = { ...act, title: v.title, relType, relId: relId || '', stage: relType === 'song' ? v.stage : '', status: v.status, dueDate: v.dueDate, description: v.description };
+        const item = { ...act, title: v.title, relType, relId: relId || '', stage: relType === 'song' ? v.stage : '', status: v.status, dueDate: v.dueDate, description: v.description, assigneeId: v.assigneeId };
         delete item.rel;
         S.upsert('activities', item);
         toast(act.id ? 'Atividade atualizada' : 'Atividade criada');
@@ -186,6 +221,7 @@
     musicas: { title: 'Músicas', render: renderSongs },
     shows: { title: 'Shows', render: renderShows },
     atividades: { title: 'Atividades', render: renderActivities },
+    banda: { title: 'Banda', render: renderBand },
     drive: { title: 'Google Drive', render: renderDrive }
   };
   const currentRoute = () => (location.hash.replace(/^#\/?/, '').split('/')[0]) || 'painel';
@@ -196,7 +232,8 @@
     $('#page-title').textContent = r.title;
     $('#page-actions').innerHTML = '';
     $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.route === name));
-    document.title = `${r.title} · PlazaPlanner`;
+    document.title = `${r.title} · ${S.bandName() || 'PlazaPlanner'}`;
+    $('.brand-name').innerHTML = `PlazaPlanner${S.bandName() ? `<small>${esc(S.bandName())}</small>` : ''}`;
     r.render($('#view'), $('#page-actions'));
     renderAccount();
     syncBadge();
@@ -252,7 +289,7 @@
   }
 
   const empty = msg => `<p class="empty">${esc(msg)}</p>`;
-  const TYPE_LABEL = { show: 'Show', entrega: 'Entrega', gravacao: 'Gravação', atividade: 'Atividade', google: 'Google Agenda' };
+  const TYPE_LABEL = { show: 'Show', entrega: 'Entrega', gravacao: 'Gravação', atividade: 'Atividade', google: 'Google Agenda', indisponivel: 'Indisponível' };
   function eventItem(e) {
     const attrs = e.ref ? `data-col="${e.ref.col}" data-id="${e.ref.id}"` : `data-link="${esc(e.link || '')}"`;
     return `<li class="event ev-${e.type}" ${attrs} tabindex="0">
@@ -271,13 +308,15 @@
   function editRef(col, id) {
     const item = S.get(col, id);
     if (!item) return;
-    if (col === 'songs') songForm(item);
+    if (col === 'absences') absenceForm(item);
+    else if (col === 'songs') songForm(item);
     else if (col === 'shows') showForm(item);
     else activityForm(item);
   }
 
   // ---------- Calendário ----------
   function renderCalendar(view, actions) {
+    addAction(actions, '+ Indisponível', () => absenceForm(), 'ghost');
     addAction(actions, '+ Show', () => showForm({ date: ui.calSelected }), 'ghost');
     addAction(actions, '+ Atividade', () => activityForm({ dueDate: ui.calSelected }));
     if (!ui.calMonth) { const d = S.parseISO(ui.calSelected); ui.calMonth = new Date(d.getFullYear(), d.getMonth(), 1); }
@@ -313,7 +352,7 @@
       </div>
       <div class="legend">
         <span><i class="dot ev-show"></i>Show</span><span><i class="dot ev-entrega"></i>Entrega de música</span>
-        <span><i class="dot ev-gravacao"></i>Prazo de gravação</span><span><i class="dot ev-atividade"></i>Atividade</span>${GCal.available() ? '<span><i class="dot ev-google"></i>Google Agenda</span>' : ''}
+        <span><i class="dot ev-gravacao"></i>Prazo de gravação</span><span><i class="dot ev-atividade"></i>Atividade</span><span><i class="dot ev-indisponivel"></i>Membro indisponível</span>${GCal.available() ? '<span><i class="dot ev-google"></i>Google Agenda</span>' : ''}
       </div>
       ${gcalCard()}
       <div class="cal-grid">${WEEKDAYS.map(w => `<div class="cal-wd">${w}</div>`).join('')}${cells}</div>
@@ -380,6 +419,7 @@
     ].map(([v, l]) => `<option value="${v}" ${current === v ? 'selected' : ''}>${l}</option>`);
     S.list('songs').forEach(s => opts.push(`<option value="song:${s.id}" ${current === 'song:' + s.id ? 'selected' : ''}>♫ ${esc(s.title)}</option>`));
     S.list('shows').forEach(s => opts.push(`<option value="show:${s.id}" ${current === 'show:' + s.id ? 'selected' : ''}>★ ${esc(s.name)}</option>`));
+    S.list('members').forEach(m => opts.push(`<option value="member:${m.id}" ${current === 'member:' + m.id ? 'selected' : ''}>👤 ${esc(m.name)}</option>`));
     return opts.join('');
   }
   function applyFilter(acts, f) {
@@ -388,13 +428,14 @@
     if (f === 'shows') return acts.filter(a => a.relType === 'show');
     if (f === 'none') return acts.filter(a => a.relType === 'none' || !a.relType);
     const [t, id] = f.split(':');
+    if (t === 'member') return acts.filter(a => a.assigneeId === id);
     return acts.filter(a => a.relType === t && a.relId === id);
   }
 
   function renderKanban(view, actions) {
     addAction(actions, '+ Atividade', () => {
       const f = ui.kanbanFilter;
-      activityForm(f.includes(':') ? { rel: f } : {});
+      activityForm(f.startsWith('member:') ? { assigneeId: f.slice(7) } : f.includes(':') ? { rel: f } : {});
     });
     const acts = applyFilter(S.list('activities'), ui.kanbanFilter);
     const today = S.todayISO();
@@ -412,6 +453,7 @@
                   ${S.relationLabel(a) ? `<span class="tag ${a.relType === 'song' ? 'tag-entrega' : 'tag-show'}">${esc(S.relationLabel(a))}</span>` : '<span class="tag">Livre</span>'}
                   ${a.stage ? `<span class="tag tag-gravacao">${esc((S.STAGES.find(s => s.key === a.stage) || {}).label || '')}</span>` : ''}
                   ${a.dueDate ? `<span class="due">⏱ ${fmtShort(a.dueDate)}</span>` : ''}
+                  ${S.memberName(a.assigneeId) ? `<span class="who">👤 ${esc(S.memberName(a.assigneeId))}</span>` : ''}
                 </div>
                 <div class="kcard-move">
                   <button class="icon-btn small" data-move="${si - 1}" ${si === 0 ? 'disabled' : ''} aria-label="Mover para a esquerda">‹</button>
@@ -553,10 +595,10 @@
         <label class="inline">Status <select id="astatus"><option value="all">Todos</option>${S.STATUSES.map(s => `<option value="${s.key}" ${ui.actStatus === s.key ? 'selected' : ''}>${s.label}</option>`).join('')}</select></label>
       </div>
       ${acts.length ? `<div class="table">
-        <div class="tr th"><span>Atividade</span><span>Relacionada a</span><span>Prazo</span><span>Status</span><span></span></div>
+        <div class="tr th"><span>Atividade</span><span>Relação · responsável</span><span>Prazo</span><span>Status</span><span></span></div>
         ${acts.map(a => `<div class="tr ${a.status}" data-id="${a.id}">
           <span class="td-title">${esc(a.title)}${a.description ? `<small>${esc(a.description)}</small>` : ''}</span>
-          <span>${esc(S.relationLabel(a)) || '<span class="muted">Livre</span>'}</span>
+          <span>${esc(S.relationLabel(a)) || '<span class="muted">Livre</span>'}${S.memberName(a.assigneeId) ? `<small class="who">👤 ${esc(S.memberName(a.assigneeId))}</small>` : ''}</span>
           <span class="${a.dueDate && a.dueDate < today && a.status !== 'done' ? 'late-text' : ''}">${a.dueDate ? fmtDate(a.dueDate) : '—'}</span>
           <span><select data-status aria-label="Status">${S.STATUSES.map(s => `<option value="${s.key}" ${a.status === s.key ? 'selected' : ''}>${s.label}</option>`).join('')}</select></span>
           <span class="row-actions"><button class="icon-btn small" data-edit aria-label="Editar">✎</button><button class="icon-btn small danger" data-del aria-label="Excluir">🗑</button></span>
@@ -569,6 +611,55 @@
       $('[data-status]', r).onchange = e => S.moveActivity(id, e.target.value);
       $('[data-edit]', r).onclick = () => activityForm(a);
       $('[data-del]', r).onclick = () => confirmDelete(a.title, () => { S.remove('activities', id); toast('Atividade excluída'); });
+    });
+  }
+
+  // ---------- Banda ----------
+  function renderBand(view, actions) {
+    addAction(actions, '+ Membro', () => memberForm());
+    const members = S.list('members');
+    const today = S.todayISO();
+    const acts = S.list('activities');
+    view.innerHTML = `
+      <section class="card band-name">
+        <form id="band-form" class="band-form">
+          <label class="field"><span>Nome da banda</span><input type="text" name="band" value="${esc(S.bandName())}" placeholder="Como a banda se chama?"></label>
+          <button class="btn primary">Salvar</button>
+        </form>
+      </section>
+      <h3 class="section-title">Membros (${members.length})</h3>
+      ${members.length ? `<div class="cards members-grid">${members.map(m => {
+        const open = acts.filter(a => a.assigneeId === m.id && a.status !== 'done');
+        const away = S.list('absences').filter(x => x.memberId === m.id && (x.endDate || x.startDate) >= today).sort((a, b) => a.startDate.localeCompare(b.startDate));
+        return `<article class="card member" data-id="${m.id}">
+          <div class="member-head">
+            <span class="member-avatar">${esc(m.name.trim().charAt(0).toUpperCase() || '?')}</span>
+            <div><h3>${esc(m.name)}</h3><small class="muted">${esc(m.role || 'Sem função definida')}</small></div>
+          </div>
+          <ul class="member-info">
+            <li>${open.length ? `${open.length} atividade(s) aberta(s)` : 'Nenhuma atividade aberta'}</li>
+            ${away.map(x => `<li class="away" data-abs="${x.id}">🚫 Indisponível ${x.endDate && x.endDate !== x.startDate ? `de ${fmtDate(x.startDate)} a ${fmtDate(x.endDate)}` : `em ${fmtDate(x.startDate)}`}${x.reason ? ` · ${esc(x.reason)}` : ''}</li>`).join('')}
+          </ul>
+          <div class="card-actions">
+            <button class="btn small ghost" data-act="tasks">Ver atividades</button>
+            <button class="btn small ghost" data-act="away">+ Indisponível</button>
+            <span class="spacer"></span>
+            <button class="btn small ghost" data-act="edit">Editar</button>
+            <button class="btn small ghost danger" data-act="del">Excluir</button>
+          </div>
+        </article>`;
+      }).join('')}</div>` : empty('Nenhum membro ainda. Clique em "+ Membro" para adicionar.')}`;
+    $('#band-form').onsubmit = e => { e.preventDefault(); S.setBandName($('[name=band]', e.target).value.trim()); toast('Nome da banda salvo'); };
+    $$('.member', view).forEach(card => {
+      const id = card.dataset.id; const m = S.get('members', id);
+      $$('[data-act]', card).forEach(b => b.onclick = () => {
+        const a = b.dataset.act;
+        if (a === 'edit') memberForm(m);
+        if (a === 'del') confirmDelete(m.name, () => { S.remove('members', id); toast('Membro excluído'); });
+        if (a === 'away') absenceForm({ memberId: id, startDate: S.todayISO(), endDate: S.todayISO() });
+        if (a === 'tasks') { ui.kanbanFilter = `member:${id}`; location.hash = '#/kanban'; }
+      });
+      $$('[data-abs]', card).forEach(li => li.onclick = () => absenceForm(S.get('absences', li.dataset.abs)));
     });
   }
 

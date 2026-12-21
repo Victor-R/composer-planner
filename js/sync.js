@@ -48,7 +48,7 @@
       if (sameBase && differs(S.exportData(), remote)) dirty = true;
     } else {
       // Primeira vez: cria o arquivo vazio na pasta da banda.
-      S.applyRemote({ version: 1, songs: [], shows: [], activities: [], deleted: {}, updatedAt: new Date().toISOString() });
+      S.applyRemote({});
       const created = await D.writeDataFile(S.exportData(), { folderId: state.folder.id });
       state.fileId = created.id;
       state.version = created.version;
@@ -63,8 +63,8 @@
 
   // Diz se os dados locais têm algo que o arquivo do Drive não tem.
   function differs(local, remote) {
-    const sig = d => JSON.stringify(['songs', 'shows', 'activities'].map(c => (d[c] || []).map(x => x.id + '@' + (x.updatedAt || '')).sort())
-      .concat([Object.keys(d.deleted || {}).sort()]));
+    const sig = d => JSON.stringify(S.COLLECTIONS.map(c => (d[c] || []).map(x => x.id + '@' + (x.updatedAt || '')).sort())
+      .concat([Object.keys(d.deleted || {}).sort(), (d.band && d.band.updatedAt) || '']));
     return sig(local) !== sig(remote);
   }
 
@@ -139,7 +139,7 @@
       localStorage.removeItem(LS_FILE);
       D.setRootId(null);
       state.fileId = null;
-      S.applyRemote({ songs: [], shows: [], activities: [], deleted: {} });
+      S.applyRemote({});
     }
     state.folder = null; state.version = null; dirty = false;
     setStatus('idle');

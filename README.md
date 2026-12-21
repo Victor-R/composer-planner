@@ -9,7 +9,9 @@ Protótipo de um planejador para composição de músicas em grupo. Funciona no 
 - **Kanban**: colunas *A fazer*, *Em andamento* e *Concluído*. Arraste os cards no computador ou use as setas no celular. Filtro por música ou show.
 - **Músicas (CRUD)**: estágios Letra, Melodia, Estrutura, Gravação de voz, Bateria, Guitarra, Baixo e Publicação. Cada música mostra a porcentagem concluída e a previsão de data para cada estágio pendente, calculada a partir da data de entrega.
 - **Shows (CRUD)**: nome, data, horário, local e atividades livres ligadas ao show.
-- **Atividades (CRUD)**: podem ser de uma música, de um show ou não relacionadas. Uma atividade ligada a um estágio de música marca o estágio como feito quando vai para *Concluído* (e o contrário também).
+- **Banda**: nome da banda e membros (nome e função), com as atividades abertas e as indisponibilidades de cada um.
+- **Membro indisponível**: no calendário, o botão *+ Indisponível* marca um membro como indisponível em uma data ou em um período. Com a sincronização do Google Agenda ligada, vira um evento de dia inteiro na agenda.
+- **Atividades (CRUD)**: podem ser de uma música, de um show ou não relacionadas, e podem ter um membro responsável (dá para filtrar o kanban por membro). Uma atividade ligada a um estágio de música marca o estágio como feito quando vai para *Concluído* (e o contrário também).
 - **Login com Google**: é a primeira tela do app. Depois do login, o app acha (ou cria) a pasta `ComposePlanner` no Drive e o arquivo `plazaplanner-dados.json` dentro dela.
 - **Dados no Drive**: músicas, shows e atividades ficam nesse JSON, que é a fonte dos dados. Cada alteração é salva sozinha, e a cada 30 segundos o app busca o que o resto da banda mudou. O navegador guarda só uma cópia (cache).
 - **Edições simultâneas**: o app junta as versões item a item (vale a edição mais recente de cada música, show ou atividade, e exclusões são lembradas), então duas pessoas editando ao mesmo tempo não apagam o trabalho uma da outra.
