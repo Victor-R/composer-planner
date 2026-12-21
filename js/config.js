@@ -6,6 +6,6 @@ window.APP_CONFIG = {
   // Para algo mais restrito, use 'https://www.googleapis.com/auth/drive.file'
   // (o app só enxerga o que ele mesmo criou).
   DRIVE_SCOPE: 'https://www.googleapis.com/auth/drive',
-  ROOT_FOLDER_NAME: 'ComposerPlanner',
-  DATA_FILE_NAME: 'composerplanner-dados.json'
+  ROOT_FOLDER_NAME: 'PlazaPlanner',
+  DATA_FILE_NAME: 'plazaplanner-dados.json'
 };

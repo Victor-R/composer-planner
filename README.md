@@ -1,4 +1,4 @@
-# ComposerPlanner
+# PlazaPlanner
 
 Protótipo de um planejador para composição de músicas em grupo. Funciona no celular e no computador, sem build e sem servidor próprio: é só HTML, CSS e JavaScript.
 
@@ -10,8 +10,8 @@ Protótipo de um planejador para composição de músicas em grupo. Funciona no 
 - **Músicas (CRUD)**: estágios Letra, Melodia, Estrutura, Gravação de voz, Bateria, Guitarra, Baixo e Publicação. Cada música mostra a porcentagem concluída e a previsão de data para cada estágio pendente, calculada a partir da data de entrega.
 - **Shows (CRUD)**: nome, data, horário, local e atividades livres ligadas ao show.
 - **Atividades (CRUD)**: podem ser de uma música, de um show ou não relacionadas. Uma atividade ligada a um estágio de música marca o estágio como feito quando vai para *Concluído* (e o contrário também).
-- **Google Drive**: login com Google, pasta `ComposerPlanner` criada no seu Drive, subpastas por música e por show, upload (com arrastar e soltar), download, busca em todo o Drive e cópia de arquivos para a pasta do app.
-- **Dados**: salvos no navegador (localStorage). Com login, dá para salvar e carregar um `composerplanner-dados.json` na pasta do Drive, para a banda usar a mesma base. Também exporta e importa JSON.
+- **Google Drive**: login com Google, pasta `PlazaPlanner` criada no seu Drive, subpastas por música e por show, upload (com arrastar e soltar), download, busca em todo o Drive e cópia de arquivos para a pasta do app.
+- **Dados**: salvos no navegador (localStorage). Com login, dá para salvar e carregar um `plazaplanner-dados.json` na pasta do Drive, para a banda usar a mesma base. Também exporta e importa JSON.
 
 ### Como a previsão funciona
 
@@ -31,11 +31,26 @@ Abra http://localhost:8080. O app já vem com dados de exemplo (dá para apagar 
 
 1. No repositório, abra **Settings → Pages**.
 2. Em **Build and deployment**, escolha **Deploy from a branch**, branch `main`, pasta `/ (root)` e salve.
-3. Em 1 ou 2 minutos o app fica em `https://victor-r.github.io/composer-planner/`.
+3. Em **Custom domain**, use `plazaplanner.io` (o arquivo `CNAME` do repositório já tem esse domínio) e, depois que o certificado sair, marque **Enforce HTTPS**.
+4. No provedor do domínio, crie os registros DNS:
+
+| Tipo | Nome | Valor |
+|------|------|-------|
+| A | @ | 185.199.108.153 |
+| A | @ | 185.199.109.153 |
+| A | @ | 185.199.110.153 |
+| A | @ | 185.199.111.153 |
+| AAAA | @ | 2606:50c0:8000::153 |
+| AAAA | @ | 2606:50c0:8001::153 |
+| AAAA | @ | 2606:50c0:8002::153 |
+| AAAA | @ | 2606:50c0:8003::153 |
+| CNAME | www | victor-r.github.io |
+
+O app fica em `https://plazaplanner.io`. Recomendo também verificar o domínio em **GitHub → Settings (da conta) → Pages**, para ninguém mais conseguir usá-lo no GitHub.
 
 O GitHub Pages só funciona em repositório privado com plano pago (Pro/Team). No plano grátis, o repositório precisa ser público. O arquivo `.nojekyll` evita que o GitHub processe o site com Jekyll.
 
-No Client ID do Google, a origem autorizada é só o domínio, sem o caminho: `https://victor-r.github.io`.
+No Client ID do Google, a origem autorizada é `https://plazaplanner.io` (e `https://www.plazaplanner.io`, se for usar o www).
 
 ## Configurar o login com Google e o Drive
 

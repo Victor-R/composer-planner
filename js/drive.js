@@ -4,8 +4,8 @@
   const API = 'https://www.googleapis.com/drive/v3';
   const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
   const FOLDER_MIME = 'application/vnd.google-apps.folder';
-  const LS_TOKEN = 'composerplanner:token';
-  const LS_FOLDER = 'composerplanner:rootFolder';
+  const LS_TOKEN = 'plazaplanner:token';
+  const LS_FOLDER = 'plazaplanner:rootFolder';
 
   let tokenClient = null;
   let token = null;      // { access_token, expires_at }
@@ -129,7 +129,7 @@
     return (await findFolder(name, parentId)) || createFolder(name, parentId);
   }
 
-  // Pasta principal do app no Drive ("ComposerPlanner").
+  // Pasta principal do app no Drive ("PlazaPlanner").
   async function ensureRootFolder() {
     const cached = localStorage.getItem(LS_FOLDER);
     if (cached) {
@@ -139,7 +139,7 @@
         if (!f.trashed) return f;
       } catch (e) { /* recria abaixo */ }
     }
-    const f = await ensureFolder(cfg.ROOT_FOLDER_NAME || 'ComposerPlanner');
+    const f = await ensureFolder(cfg.ROOT_FOLDER_NAME || 'PlazaPlanner');
     localStorage.setItem(LS_FOLDER, f.id);
     return f;
   }

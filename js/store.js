@@ -1,6 +1,7 @@
 // Dados do app, persistência local e regras de negócio.
 (function () {
-  const STORAGE_KEY = 'composerplanner:data:v1';
+  const STORAGE_KEY = 'plazaplanner:data:v1';
+  const OLD_STORAGE_KEY = 'composerplanner:data:v1'; // nome antigo do app
 
   // Estágios de uma música, na ordem em que normalmente acontecem.
   // "peso" define quanto do prazo cada estágio costuma ocupar na previsão.
@@ -78,7 +79,7 @@
 
   let data;
   try {
-    data = JSON.parse(localStorage.getItem(STORAGE_KEY)) || seedData();
+    data = JSON.parse(localStorage.getItem(STORAGE_KEY) || localStorage.getItem(OLD_STORAGE_KEY)) || seedData();
   } catch (e) {
     data = seedData();
   }

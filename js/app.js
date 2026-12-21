@@ -1,4 +1,4 @@
-// Interface do ComposerPlanner: rotas, telas e formulários.
+// Interface do PlazaPlanner: rotas, telas e formulários.
 (function () {
   const S = window.Store;
   const D = window.Drive;
@@ -196,7 +196,7 @@
     $('#page-title').textContent = r.title;
     $('#page-actions').innerHTML = '';
     $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.route === name));
-    document.title = `${r.title} · ComposerPlanner`;
+    document.title = `${r.title} · PlazaPlanner`;
     r.render($('#view'), $('#page-actions'));
     renderAccount();
   }
@@ -593,7 +593,7 @@
     if (!D.isSignedIn()) {
       view.innerHTML = `<section class="card setup center">
         <h3>Entre com sua conta Google</h3>
-        <p>Assim o app cria a pasta <strong>ComposerPlanner</strong> no seu Drive para guardar letras, demos e gravações, e você pode baixar arquivos que já estão lá.</p>
+        <p>Assim o app cria a pasta <strong>PlazaPlanner</strong> no seu Drive para guardar letras, demos e gravações, e você pode baixar arquivos que já estão lá.</p>
         <button class="btn google big" id="signin2">${googleIcon()} Entrar com Google</button>
       </section>${dataCard()}`;
       $('#signin2').onclick = doSignIn;
@@ -705,7 +705,7 @@
       const dl = $('[data-dl]', li);
       if (dl) dl.onclick = async () => { dl.disabled = true; dl.textContent = 'Baixando…'; try { await D.download(f); } catch (e) { toast(e.message, 'error'); } dl.disabled = false; dl.textContent = 'Baixar'; };
       const cp = $('[data-copy]', li);
-      if (cp) cp.onclick = async () => { try { const root = await D.ensureRootFolder(); await D.copyTo(f.id, root.id); toast(`"${f.name}" copiado para ComposerPlanner`); } catch (e) { toast(e.message, 'error'); } };
+      if (cp) cp.onclick = async () => { try { const root = await D.ensureRootFolder(); await D.copyTo(f.id, root.id); toast(`"${f.name}" copiado para PlazaPlanner`); } catch (e) { toast(e.message, 'error'); } };
       const tr = $('[data-trash]', li);
       if (tr) tr.onclick = () => confirmDelete(f.name, async () => { try { await D.trash(f.id); toast('Movido para a lixeira do Drive'); loadDrive(); } catch (e) { toast(e.message, 'error'); } });
     });
@@ -734,7 +734,7 @@
     const signed = D.configured() && D.isSignedIn();
     return `<section class="card data-card">
       <h3>Dados do planejador</h3>
-      <p class="muted">Os dados ficam salvos neste navegador. ${signed ? 'Salve no Drive para a banda usar a mesma base: compartilhe a pasta ComposerPlanner com eles.' : 'Entre com o Google para salvar no Drive e compartilhar com a banda.'}</p>
+      <p class="muted">Os dados ficam salvos neste navegador. ${signed ? 'Salve no Drive para a banda usar a mesma base: compartilhe a pasta PlazaPlanner com eles.' : 'Entre com o Google para salvar no Drive e compartilhar com a banda.'}</p>
       <div class="card-actions">
         ${signed ? '<button class="btn small primary" data-data="save">☁ Salvar no Drive</button><button class="btn small ghost" data-data="load">☁ Carregar do Drive</button>' : ''}
         <button class="btn small ghost" data-data="export">Exportar JSON</button>
@@ -755,7 +755,7 @@
           if (k === 'load') confirmDelete('os dados deste navegador e substituí-los pelos do Drive', async () => { try { S.importData(await D.loadData()); toast('Dados carregados do Drive'); } catch (e) { toast(e.message, 'error'); } });
           if (k === 'export') {
             const blob = new Blob([JSON.stringify(S.exportData(), null, 2)], { type: 'application/json' });
-            const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `composerplanner-${S.todayISO()}.json`; a.click();
+            const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `plazaplanner-${S.todayISO()}.json`; a.click();
           }
           if (k === 'demo') confirmDelete('os dados atuais e restaurar o exemplo', () => { S.resetDemo(); toast('Exemplo restaurado'); });
           if (k === 'clear') confirmDelete('todas as músicas, shows e atividades', () => { S.clearAll(); toast('Tudo apagado'); });
