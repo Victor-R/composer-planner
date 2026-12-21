@@ -31,8 +31,19 @@ Abra http://localhost:8080. O app já vem com dados de exemplo (dá para apagar 
 
 1. No repositório, abra **Settings → Pages**.
 2. Em **Build and deployment**, escolha **Deploy from a branch**, branch `main`, pasta `/ (root)` e salve.
-3. Em **Custom domain**, use `plazaplanner.io` (o arquivo `CNAME` do repositório já tem esse domínio) e, depois que o certificado sair, marque **Enforce HTTPS**.
-4. No provedor do domínio, crie os registros DNS:
+3. Em 1 ou 2 minutos o app fica em `https://victor-r.github.io/composer-planner/`.
+
+O GitHub Pages só funciona em repositório privado com plano pago (Pro/Team). No plano grátis, o repositório precisa ser público. O arquivo `.nojekyll` evita que o GitHub processe o site com Jekyll.
+
+No Client ID do Google, a origem autorizada é só o domínio, sem o caminho: `https://victor-r.github.io`.
+
+### Domínio próprio (para depois)
+
+Quando comprar o domínio `plazaplanner.io`:
+
+1. Crie no repositório um arquivo `CNAME` contendo só `plazaplanner.io`.
+2. Em **Settings → Pages → Custom domain**, use `plazaplanner.io` e, depois que o certificado sair, marque **Enforce HTTPS**.
+3. No provedor do domínio, crie os registros DNS:
 
 | Tipo | Nome | Valor |
 |------|------|-------|
@@ -46,11 +57,9 @@ Abra http://localhost:8080. O app já vem com dados de exemplo (dá para apagar 
 | AAAA | @ | 2606:50c0:8003::153 |
 | CNAME | www | victor-r.github.io |
 
+4. No Client ID do Google, adicione a origem `https://plazaplanner.io` (e `https://www.plazaplanner.io`, se for usar o www).
+
 O app fica em `https://plazaplanner.io`. Recomendo também verificar o domínio em **GitHub → Settings (da conta) → Pages**, para ninguém mais conseguir usá-lo no GitHub.
-
-O GitHub Pages só funciona em repositório privado com plano pago (Pro/Team). No plano grátis, o repositório precisa ser público. O arquivo `.nojekyll` evita que o GitHub processe o site com Jekyll.
-
-No Client ID do Google, a origem autorizada é `https://plazaplanner.io` (e `https://www.plazaplanner.io`, se for usar o www).
 
 ## Configurar o login com Google e o Drive
 
