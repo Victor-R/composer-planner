@@ -14,6 +14,7 @@ Protótipo de um planejador para composição de músicas em grupo. Funciona no 
 - **Dados no Drive**: músicas, shows e atividades ficam nesse JSON, que é a fonte dos dados. Cada alteração é salva sozinha, e a cada 30 segundos o app busca o que o resto da banda mudou. O navegador guarda só uma cópia (cache).
 - **Edições simultâneas**: o app junta as versões item a item (vale a edição mais recente de cada música, show ou atividade, e exclusões são lembradas), então duas pessoas editando ao mesmo tempo não apagam o trabalho uma da outra.
 - **Banda**: o botão *Compartilhar com a banda* (tela Drive) dá acesso de edição à pasta para um e-mail. Quem recebe a pasta compartilhada e entra no app passa a usar a mesma pasta e o mesmo arquivo. Se a pessoa tiver mais de uma pasta `ComposePlanner`, o app pergunta qual usar.
+- **Google Agenda**: o calendário do app mostra os compromissos da agenda principal da conta logada. Na tela Calendário, a chave *Enviar shows, entregas, gravações e prazos para o meu Google Agenda* cria esses eventos na agenda de quem ligou e os mantém atualizados sempre que os dados mudam (dele ou da banda). Os eventos criados pelo app são marcados e podem ser removidos de uma vez pelo botão *Remover da agenda*. Eles não marcam você como ocupado.
 - **Arquivos**: subpastas por música e por show, upload (com arrastar e soltar), download, busca em todo o Drive e cópia de arquivos para a pasta da banda. Também exporta e importa JSON.
 
 ### Como a previsão funciona
@@ -69,7 +70,7 @@ O app fica em `https://plazaplanner.io`. Recomendo também verificar o domínio 
 
 ## Configurar o login com Google e o Drive
 
-1. Acesse o [Google Cloud Console](https://console.cloud.google.com/), crie um projeto e ative a **Google Drive API**.
+1. Acesse o [Google Cloud Console](https://console.cloud.google.com/), crie um projeto e ative a **Google Drive API** e a **Google Calendar API**.
 2. Em **Google Auth Platform → Branding/Público-alvo**, configure a tela de consentimento como **Externo**, deixe em **Teste** e adicione os e-mails da banda como **usuários de teste**.
 3. Em **Google Auth Platform → Clientes**, crie um cliente **Aplicativo da Web** e adicione em **Origens JavaScript autorizadas** as URLs onde o app vai rodar, por exemplo `http://localhost:8080` e a URL publicada.
 4. Para o site publicado, cadastre o Client ID no secret `GOOGLE_CLIENT_ID` (veja acima). Para testar localmente, cole em `GOOGLE_CLIENT_ID` no `js/config.js`, sem fazer commit.
@@ -84,6 +85,7 @@ css/style.css
 js/config.js   # Client ID do Google e nomes da pasta/arquivo no Drive
 js/store.js    # dados, persistência e regras (progresso, previsão, ligação atividade ↔ estágio)
 js/drive.js    # login Google (Google Identity Services) e API do Drive v3
+js/gcal.js     # leitura e envio de eventos do Google Agenda
 js/sync.js     # sincronização do JSON da banda no Drive (salvar, buscar, juntar)
 js/app.js      # telas, rotas e formulários
 scripts/inject-config.js       # injeta o Client ID no build

@@ -252,15 +252,18 @@
   }
 
   const empty = msg => `<p class="empty">${esc(msg)}</p>`;
-  const TYPE_LABEL = { show: 'Show', entrega: 'Entrega', gravacao: 'Gravação', atividade: 'Atividade' };
+  const TYPE_LABEL = { show: 'Show', entrega: 'Entrega', gravacao: 'Gravação', atividade: 'Atividade', google: 'Google Agenda' };
   function eventItem(e) {
-    return `<li class="event ev-${e.type}" data-col="${e.ref.col}" data-id="${e.ref.id}" tabindex="0">
+    const attrs = e.ref ? `data-col="${e.ref.col}" data-id="${e.ref.id}"` : `data-link="${esc(e.link || '')}"`;
+    return `<li class="event ev-${e.type}" ${attrs} tabindex="0">
       <span class="event-date">${fmtShort(e.date)}<small>${relDays(e.date)}</small></span>
       <span class="event-body"><span class="tag tag-${e.type}">${TYPE_LABEL[e.type]}</span> ${esc(e.title)}${e.sub ? `<small>${esc(e.sub)}</small>` : ''}</span></li>`;
   }
   function bindEventClicks(root) {
     $$('.event', root).forEach(li => {
-      const open = () => editRef(li.dataset.col, li.dataset.id);
+      const open = () => li.dataset.link !== undefined
+        ? (li.dataset.link && window.open(li.dataset.link, '_blank', 'noopener'))
+        : editRef(li.dataset.col, li.dataset.id);
       li.onclick = open;
       li.onkeydown = e => { if (e.key === 'Enter') open(); };
     });
@@ -281,7 +284,8 @@
     const y = ui.calMonth.getFullYear(), m = ui.calMonth.getMonth();
     const first = new Date(y, m, 1);
     const start = new Date(y, m, 1 - first.getDay());
-    const events = S.calendarEvents();
+    GCal.loadMonth(y, m);
+    const events = S.calendarEvents().concat(GCal.eventsFor(y, m)).sort((a, b) => a.date.localeCompare(b.date));
     const byDate = {};
     events.forEach(e => (byDate[e.date] = byDate[e.date] || []).push(e));
     const today = S.todayISO();
@@ -309,8 +313,9 @@
       </div>
       <div class="legend">
         <span><i class="dot ev-show"></i>Show</span><span><i class="dot ev-entrega"></i>Entrega de música</span>
-        <span><i class="dot ev-gravacao"></i>Prazo de gravação</span><span><i class="dot ev-atividade"></i>Atividade</span>
+        <span><i class="dot ev-gravacao"></i>Prazo de gravação</span><span><i class="dot ev-atividade"></i>Atividade</span>${GCal.available() ? '<span><i class="dot ev-google"></i>Google Agenda</span>' : ''}
       </div>
+      ${gcalCard()}
       <div class="cal-grid">${WEEKDAYS.map(w => `<div class="cal-wd">${w}</div>`).join('')}${cells}</div>
       <section class="card cal-detail">
         <h3>${fmtDate(ui.calSelected)} <small class="muted">${relDays(ui.calSelected)}</small></h3>
@@ -329,7 +334,43 @@
       render();
       if (window.innerWidth < 760) $('.cal-detail').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
+    bindGcalCard(view);
     bindEventClicks(view);
+  }
+
+  // ---------- Google Agenda ----------
+  function gcalCard() {
+    if (isDemo()) return '';
+    if (!GCal.available()) {
+      return `<div class="gcal-bar"><span>📅 Veja seus compromissos do Google Agenda aqui e mande os eventos da banda para a sua agenda.</span>
+        <button class="btn small primary" data-gcal="connect">Conectar Google Agenda</button></div>`;
+    }
+    const st = GCal.state;
+    const on = GCal.pushEnabled();
+    const info = st.status === 'pushing' ? 'Atualizando sua agenda…'
+      : st.status === 'error' ? `⚠ ${esc(st.message)}`
+      : on && st.lastPush ? `Agenda atualizada às ${new Date(st.lastPush).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : '';
+    return `<div class="gcal-bar">
+      <label class="switch"><input type="checkbox" data-gcal="push" ${on ? 'checked' : ''}><span></span>
+        Enviar shows, entregas, gravações e prazos para o meu Google Agenda</label>
+      <small class="muted">${info}</small>
+      <span class="spacer"></span>
+      <button class="btn small ghost" data-gcal="refresh">↻</button>
+      <button class="btn small ghost danger" data-gcal="remove" title="Apaga da sua agenda os eventos criados pelo app">Remover da agenda</button>
+    </div>`;
+  }
+
+  function bindGcalCard(view) {
+    $$('[data-gcal]', view).forEach(el => {
+      const k = el.dataset.gcal;
+      if (k === 'connect') el.onclick = async () => {
+        try { await D.signIn(); if (!GCal.available()) throw new Error('A permissão do Google Agenda não foi concedida.'); toast('Google Agenda conectado'); render(); }
+        catch (e) { toast(e.message, 'error'); }
+      };
+      if (k === 'push') el.onchange = async () => { await GCal.setPush(el.checked); toast(el.checked ? 'Eventos da banda enviados para a sua agenda' : 'Envio para a agenda desligado'); };
+      if (k === 'refresh') el.onclick = () => { GCal.refresh(ui.calMonth.getFullYear(), ui.calMonth.getMonth()); if (GCal.pushEnabled()) GCal.pushNow(); };
+      if (k === 'remove') el.onclick = () => confirmDelete('da sua agenda todos os eventos criados pelo PlazaPlanner', async () => { await GCal.removeAll(); toast('Eventos do app removidos da sua agenda'); render(); });
+    });
   }
 
   // ---------- Kanban ----------
@@ -555,6 +596,7 @@
   function signOut() {
     const leave = () => {
       Sync.stop({ forget: true });
+      GCal.reset();
       D.signOut();
       ui.driveFiles = null; ui.driveStack = [];
       login.step = 'start';
@@ -640,6 +682,7 @@
       await Sync.start(folderId);
       login.step = 'start';
       boot();
+      GCal.schedulePush(0);
     } catch (e) {
       login.step = 'start'; login.error = e.message; boot();
     }
@@ -887,6 +930,7 @@
 
   // ---------- Inicialização ----------
   S.onChange(() => { if (appReady()) render(); });
+  GCal.onChange(() => { if (appReady() && currentRoute() === 'calendario' && !document.querySelector('dialog[open]')) render(); });
   Sync.onChange(() => { syncBadge(); if (Sync.state.status === 'loading' && !appReady()) renderLogin(); });
   // Login expirou: volta para a tela de login sem perder o que está no cache.
   function checkSession() {

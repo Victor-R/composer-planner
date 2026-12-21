@@ -48,10 +48,10 @@
     return new Promise((resolve, reject) => {
       tokenClient = google.accounts.oauth2.initTokenClient({
         client_id: cfg.GOOGLE_CLIENT_ID,
-        scope: `openid email profile ${cfg.DRIVE_SCOPE}`,
+        scope: ['openid', 'email', 'profile', cfg.DRIVE_SCOPE, cfg.CALENDAR_SCOPE].filter(Boolean).join(' '),
         callback: async (resp) => {
           if (resp.error) return reject(new Error(resp.error_description || resp.error));
-          token = { access_token: resp.access_token, expires_at: Date.now() + (resp.expires_in - 30) * 1000 };
+          token = { access_token: resp.access_token, scope: resp.scope || '', expires_at: Date.now() + (resp.expires_in - 30) * 1000 };
           try {
             const r = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: auth() });
             const u = await r.json();
@@ -78,6 +78,7 @@
   }
 
   const isSignedIn = () => Boolean(token && token.expires_at > Date.now());
+  const hasScope = sc => Boolean(token && (token.scope || '').split(' ').includes(sc));
   const auth = () => ({ Authorization: `Bearer ${token.access_token}` });
 
   async function api(path, opts = {}) {
@@ -274,7 +275,7 @@
   }
 
   window.Drive = {
-    configured, isSignedIn, signIn, signOut,
+    configured, isSignedIn, signIn, signOut, hasScope, request: api,
     get user() { return user; },
     onChange: fn => listeners.add(fn),
     listFiles, ensureRootFolder, ensureFolder, createFolder, upload, download, copyTo, trash,
