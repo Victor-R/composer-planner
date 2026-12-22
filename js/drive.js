@@ -98,9 +98,11 @@
   const q = s => s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
   const FIELDS = 'files(id,name,mimeType,size,modifiedTime,iconLink,webViewLink,parents),nextPageToken';
 
-  async function listFiles({ parentId, search, pageToken } = {}) {
+  async function listFiles({ parentId, search, pageToken, foldersOnly, sharedWithMe } = {}) {
     const parts = ['trashed = false'];
     if (parentId) parts.push(`'${q(parentId)}' in parents`);
+    if (foldersOnly) parts.push(`mimeType = '${FOLDER_MIME}'`);
+    if (sharedWithMe) parts.push('sharedWithMe');
     if (search) parts.push(`name contains '${q(search)}'`);
     const params = new URLSearchParams({
       q: parts.join(' and '), fields: FIELDS, pageSize: '100',
@@ -214,6 +216,26 @@
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
 
+  // Conteúdo do arquivo para visualizar no app (Google Docs vira texto).
+  async function fetchContent(f) {
+    const r = f.mimeType === 'application/vnd.google-apps.document'
+      ? await api(`/files/${f.id}/export?mimeType=text/plain`)
+      : await api(`/files/${f.id}?alt=media&supportsAllDrives=true`);
+    return r.blob();
+  }
+
+  // Caminho de uma pasta até a raiz (ex.: Meu Drive / Banda / Músicas).
+  async function folderPath(id) {
+    const names = [];
+    for (let cur = id, n = 0; cur && n < 12; n++) {
+      const r = await api(`/files/${cur}?fields=id,name,parents&supportsAllDrives=true`);
+      const f = await r.json();
+      names.unshift(f.name);
+      cur = f.parents && f.parents[0];
+    }
+    return names.join(' / ');
+  }
+
   // Copia um arquivo do Drive para dentro de uma pasta do app.
   async function copyTo(fileId, parentId) {
     const r = await api(`/files/${fileId}/copy?fields=id,name&supportsAllDrives=true`, {
@@ -279,7 +301,7 @@
     get user() { return user; },
     onChange: fn => listeners.add(fn),
     listFiles, ensureRootFolder, ensureFolder, createFolder, upload, download, copyTo, trash,
-    getRootId, setRootId, getFolder, findAppFolders,
+    getRootId, setRootId, getFolder, findAppFolders, fetchContent, folderPath,
     findDataFile, dataFileMeta, readDataFile, writeDataFile, shareFolder, listPermissions, FOLDER_MIME
   };
 })();

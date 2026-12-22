@@ -7,7 +7,9 @@ Protótipo de um planejador para composição de músicas em grupo. Funciona no 
 - **Painel**: resumo das músicas, próximos shows, atividades abertas e atrasadas, e o que vem nas próximas 3 semanas.
 - **Calendário**: datas de shows, entregas de músicas, prazos de gravação (voz, bateria, guitarra, baixo) e prazos de atividades.
 - **Kanban**: colunas *A fazer*, *Em andamento* e *Concluído*. Arraste os cards no computador ou use as setas no celular. Filtro por música ou show.
-- **Músicas (CRUD)**: estágios Letra, Melodia, Estrutura, Gravação de voz, Bateria, Guitarra, Baixo e Publicação. Cada música mostra a porcentagem concluída e a previsão de data para cada estágio pendente, calculada a partir da data de entrega.
+- **Músicas (CRUD)**: estágios Letra, Melodia, Estrutura, Voz, Bateria, Guitarra, Baixo e Publicação. Cada música mostra a porcentagem concluída e a previsão de data para cada estágio pendente, calculada a partir da data de entrega.
+- **Pasta de cada música**: no cartão da música, *Escolher pasta* abre um seletor do Drive (Meu Drive ou Compartilhados comigo, com opção de criar pasta) para indicar onde estão os arquivos dela. *Criar pasta* cria `ComposePlanner/Músicas/<título>`. *Arquivos* lista o conteúdo da pasta, com envio de arquivos.
+- **Visualizador**: áudios (mp3, wav, m4a, ogg, flac…) tocam no app com forma de onda clicável; textos (txt, md, cifras .cho/.chopro, .lrc e Google Docs) abrem para leitura. Outros tipos mostram "Visualização não disponível", com atalhos para abrir no Drive ou baixar.
 - **Shows (CRUD)**: nome, data, horário, local e atividades livres ligadas ao show.
 - **Banda**: nome da banda e membros (nome e função), com as atividades abertas e as indisponibilidades de cada um.
 - **Membro indisponível**: no calendário, o botão *+ Indisponível* marca um membro como indisponível em uma data ou em um período. Com a sincronização do Google Agenda ligada, vira um evento de dia inteiro na agenda.

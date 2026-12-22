@@ -9,7 +9,7 @@
     { key: 'letra', label: 'Letra', peso: 2 },
     { key: 'melodia', label: 'Melodia', peso: 2 },
     { key: 'estrutura', label: 'Estrutura', peso: 1 },
-    { key: 'voz', label: 'Gravação de voz', peso: 1 },
+    { key: 'voz', label: 'Voz', peso: 1 },
     { key: 'bateria', label: 'Bateria', peso: 1 },
     { key: 'guitarra', label: 'Guitarra', peso: 1 },
     { key: 'baixo', label: 'Baixo', peso: 1 },
@@ -296,7 +296,7 @@
         const f = fc[k];
         if (f && !f.done && f.date) {
           const st = STAGES.find(s => s.key === k);
-          ev.push({ date: f.date, type: 'gravacao', title: k === 'voz' ? 'Gravação: Voz' : `Gravação: ${st.label}`, sub: song.title, ref: { col: 'songs', id: song.id } });
+          ev.push({ date: f.date, type: 'gravacao', title: `Gravação: ${st.label}`, sub: song.title, ref: { col: 'songs', id: song.id } });
         }
       });
     });

@@ -351,6 +351,24 @@ dialog::backdrop { background: rgba(5, 3, 12, .65); backdrop-filter: blur(3px); 
 .members ul { list-style: none; padding: 0; margin: 6px 0 0; font-size: .9rem; }
 .members li { padding: 3px 0; }
 
+/* ---------- Visualizador e pastas ---------- */
+dialog.wide { width: min(760px, calc(100vw - 24px)); }
+.song-folder { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding: 8px 10px; border-radius: 10px; background: var(--bg2); font-size: .88rem; }
+.song-folder .link { color: var(--text); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.song-folder .link:hover { color: var(--accent2); }
+.song-folder .muted { flex: 1; }
+.file.clickable { cursor: pointer; border-radius: 8px; }
+.file.clickable:hover { background: var(--panel2); }
+.file-kind { color: var(--accent2); font-size: .82rem; font-weight: 600; white-space: nowrap; }
+.preview-none, .preview-loading { text-align: center; padding: 30px 10px; }
+.preview-none span { font-size: 2.6rem; }
+.preview-none p { margin: 10px 0 4px; font-weight: 600; }
+.preview-text { margin: 0; white-space: pre-wrap; word-break: break-word; font: 15px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; max-height: 62vh; overflow: auto; }
+.preview-audio { display: flex; flex-direction: column; gap: 10px; }
+.wave { width: 100%; height: 96px; background: var(--bg); border-radius: 10px; cursor: pointer; }
+.preview-audio audio { width: 100%; }
+.modal-foot .grow { flex: 1; min-width: 160px; }
+
 /* ---------- Tablet ---------- */
 @media (max-width: 1100px) {
   .stats { grid-template-columns: repeat(2, 1fr); }

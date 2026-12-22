@@ -510,10 +510,12 @@
           }).join('')}
         </ul>
         ${s.notes ? `<p class="notes">${esc(s.notes)}</p>` : ''}
+        ${isDemo() ? '' : `<div class="song-folder">${s.driveFolderId
+          ? `<button class="link" data-act="files" title="Ver arquivos">📁 ${esc(s.driveFolderPath || s.driveFolderName || 'Pasta no Drive')}</button><button class="btn small ghost" data-act="files">Arquivos</button><button class="btn small ghost" data-act="pick">Trocar pasta</button>`
+          : `<span class="muted">Sem pasta no Drive</span><button class="btn small ghost" data-act="pick">📁 Escolher pasta</button><button class="btn small ghost" data-act="drive">+ Criar pasta</button>`}</div>`}
         <footer class="card-actions">
           <button class="btn small ghost" data-act="kanban">Ver no kanban</button>
           <button class="btn small ghost" data-act="gen">Gerar atividades</button>
-          <button class="btn small ghost" data-act="drive">☁ Pasta no Drive</button>
           <span class="spacer"></span>
           <button class="btn small ghost" data-act="edit">Editar</button>
           <button class="btn small ghost danger" data-act="del">Excluir</button>
@@ -533,7 +535,9 @@
         if (a === 'del') confirmDelete(song.title, () => { S.remove('songs', id); toast('Música excluída'); });
         if (a === 'gen') { const n = S.generateStageActivities(id); toast(n ? `${n} atividade(s) criada(s)` : 'Todos os estágios pendentes já têm atividade'); }
         if (a === 'kanban') { ui.kanbanFilter = `song:${id}`; location.hash = '#/kanban'; }
-        if (a === 'drive') openItemFolder('Músicas', song, 'songs', song.title);
+        if (a === 'drive') createSongFolder(song);
+        if (a === 'pick') chooseSongFolder(song);
+        if (a === 'files') openFolderPanel({ id: song.driveFolderId, name: song.driveFolderName || song.title }, `Arquivos de "${song.title}"`);
       });
     });
   }
@@ -787,6 +791,247 @@
     if (ready) render(); else renderLogin();
   }
 
+  // ---------- Painel de arquivos (visualizador, seletor de pasta, arquivos da música) ----------
+  const AUDIO_EXT = /\.(mp3|wav|m4a|aac|ogg|oga|opus|flac|webm)$/i;
+  const TEXT_EXT = /\.(txt|md|lrc|cho|chopro|chordpro|crd|pro|tab|csv|json)$/i;
+  const MAX_TEXT = 2 * 1024 * 1024;
+  const MAX_AUDIO = 200 * 1024 * 1024;
+
+  function previewKind(f) {
+    if (f.mimeType === D.FOLDER_MIME) return 'folder';
+    if (f.mimeType.startsWith('audio/') || AUDIO_EXT.test(f.name)) return 'audio';
+    if (f.mimeType === 'application/vnd.google-apps.document') return 'text';
+    if (f.mimeType.startsWith('text/') || f.mimeType === 'application/json' || TEXT_EXT.test(f.name)) return 'text';
+    return 'none';
+  }
+
+  // Abre o modal com conteúdo livre (sem formulário). Devolve uma função de limpeza.
+  const panel = { cleanup: null };
+  function openPanel({ title, body, foot = '', wide = true }) {
+    const dlg = $('#modal');
+    if (panel.cleanup) { panel.cleanup(); panel.cleanup = null; }
+    $('#modal-title').textContent = title;
+    $('#modal-body').innerHTML = body;
+    $('#modal-foot').innerHTML = `${foot}<span class="spacer"></span><button type="button" class="btn ghost" data-close>Fechar</button>`;
+    $('#modal-form').onsubmit = e => e.preventDefault();
+    $$('[data-close]', dlg).forEach(b => b.onclick = () => dlg.close());
+    dlg.classList.toggle('wide', wide);
+    if (!dlg.open) dlg.showModal();
+    return dlg;
+  }
+  $('#modal').addEventListener('close', () => {
+    $('#modal').classList.remove('wide');
+    if (panel.cleanup) { panel.cleanup(); panel.cleanup = null; }
+  });
+
+  // Visualizador: áudio com forma de onda, texto (letras, cifras) ou aviso.
+  async function previewFile(f, { back } = {}) {
+    const kind = previewKind(f);
+    const size = Number(f.size || 0);
+    const backBtn = back ? '<button type="button" class="btn ghost" data-back>‹ Voltar</button>' : '';
+    const foot = `${backBtn}<a class="btn ghost" href="${esc(f.webViewLink || `https://drive.google.com/file/d/${f.id}/view`)}" target="_blank" rel="noopener">Abrir no Drive ↗</a><button type="button" class="btn ghost" data-dl>Baixar</button>`;
+    const tooBig = (kind === 'text' && size > MAX_TEXT) || (kind === 'audio' && size > MAX_AUDIO);
+    const dlg = openPanel({
+      title: f.name,
+      body: kind === 'none' || tooBig
+        ? `<div class="preview-none"><span>${fileIcon(f)}</span><p>Visualização não disponível${tooBig ? ' (arquivo grande demais para abrir aqui)' : ' para este tipo de arquivo'}.</p><small class="muted">Use "Abrir no Drive" ou "Baixar".</small></div>`
+        : `<div class="preview-loading"><div class="spinner"></div><p class="muted">Carregando ${kind === 'audio' ? 'áudio' : 'arquivo'}…</p></div>`,
+      foot
+    });
+    const bindFoot = () => {
+      const dl = $('[data-dl]', dlg);
+      if (dl) dl.onclick = async () => { dl.disabled = true; try { await D.download(f); } catch (e) { toast(e.message, 'error'); } dl.disabled = false; };
+      const bk = $('[data-back]', dlg);
+      if (bk) bk.onclick = back;
+    };
+    bindFoot();
+    if (kind === 'none' || tooBig) return;
+
+    let alive = true;
+    let url = null;
+    let raf = 0;
+    panel.cleanup = () => { alive = false; cancelAnimationFrame(raf); const a = $('#preview-audio'); if (a) a.pause(); if (url) URL.revokeObjectURL(url); };
+    try {
+      const blob = await D.fetchContent(f);
+      if (!alive) return;
+      const body = $('#modal-body');
+      if (kind === 'text') {
+        const text = await blob.text();
+        body.innerHTML = `<pre class="preview-text">${esc(text) || '<span class="muted">(arquivo vazio)</span>'}</pre>`;
+        return;
+      }
+      url = URL.createObjectURL(blob);
+      body.innerHTML = `<div class="preview-audio">
+          <canvas id="wave" class="wave" height="96" aria-label="Forma de onda; clique para pular"></canvas>
+          <audio id="preview-audio" controls preload="auto" src="${url}"></audio>
+          <small class="muted" id="wave-info"></small>
+        </div>`;
+      const audio = $('#preview-audio');
+      drawWaveform(blob, $('#wave'), audio).then(info => { if (alive && info) $('#wave-info').textContent = info; });
+      const loop = () => { if (!alive) return; paintProgress($('#wave'), audio); raf = requestAnimationFrame(loop); };
+      loop();
+    } catch (e) {
+      if (alive) $('#modal-body').innerHTML = `<div class="preview-none"><span>⚠</span><p>Não foi possível abrir o arquivo.</p><small class="muted">${esc(e.message)}</small></div>`;
+    }
+  }
+
+  // Calcula os picos do áudio uma vez e guarda no canvas.
+  async function drawWaveform(blob, canvas, audio) {
+    const width = canvas.clientWidth || 600;
+    canvas.width = width * (window.devicePixelRatio || 1);
+    canvas.height = 96 * (window.devicePixelRatio || 1);
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new Ctx();
+      const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+      ctx.close && ctx.close();
+      const data = buf.getChannelData(0);
+      const bars = Math.floor(width / 3);
+      const step = Math.floor(data.length / bars) || 1;
+      const peaks = [];
+      for (let i = 0; i < bars; i++) {
+        let max = 0;
+        for (let j = i * step, end = Math.min(data.length, j + step); j < end; j += 16) { const v = Math.abs(data[j]); if (v > max) max = v; }
+        peaks.push(max);
+      }
+      const top = Math.max(...peaks) || 1;
+      canvas._peaks = peaks.map(p => p / top);
+      canvas.onclick = e => { const r = canvas.getBoundingClientRect(); if (audio.duration) audio.currentTime = ((e.clientX - r.left) / r.width) * audio.duration; };
+      const m = Math.floor(buf.duration / 60), sec = Math.round(buf.duration % 60);
+      return `${m}:${String(sec).padStart(2, '0')} · ${buf.numberOfChannels === 1 ? 'mono' : 'estéreo'} · ${Math.round(buf.sampleRate / 100) / 10} kHz`;
+    } catch (e) {
+      canvas.hidden = true;
+      return '';
+    }
+  }
+
+  function paintProgress(canvas, audio) {
+    if (!canvas || !canvas._peaks) return;
+    const g = canvas.getContext('2d');
+    const w = canvas.width, h = canvas.height, peaks = canvas._peaks;
+    const pos = audio.duration ? audio.currentTime / audio.duration : 0;
+    const bw = w / peaks.length;
+    g.clearRect(0, 0, w, h);
+    peaks.forEach((p, i) => {
+      const bh = Math.max(2, p * (h - 8));
+      g.fillStyle = i / peaks.length < pos ? '#ff6b8b' : '#5b4f8a';
+      g.fillRect(i * bw + bw * 0.15, (h - bh) / 2, bw * 0.7, bh);
+    });
+  }
+
+  // Lista de arquivos de uma pasta dentro do modal (usada nas músicas).
+  async function openFolderPanel(folder, title) {
+    const stack = [folder];
+    const show = async () => {
+      const cur = stack[stack.length - 1];
+      const crumbs = stack.map((f, i) => `<button type="button" class="crumb" data-crumb="${i}">${esc(f.name)}</button>`).join('<span class="sep">/</span>');
+      const dlg = openPanel({
+        title,
+        body: `<nav class="crumbs">${crumbs}</nav><div id="panel-files"><p class="empty">Carregando…</p></div>`,
+        foot: `<a class="btn ghost" href="https://drive.google.com/drive/folders/${esc(cur.id)}" target="_blank" rel="noopener">Abrir no Drive ↗</a><label class="btn ghost">⬆ Enviar<input type="file" multiple hidden data-up></label>`
+      });
+      $$('[data-crumb]', dlg).forEach(b => b.onclick = () => { stack.length = +b.dataset.crumb + 1; show(); });
+      $('[data-up]', dlg).onchange = async e => {
+        const list = Array.from(e.target.files);
+        for (const file of list) { toast(`Enviando ${file.name}…`); try { await D.upload(file, cur.id); } catch (err) { toast(err.message, 'error'); } }
+        toast('Envio concluído'); show();
+      };
+      try {
+        const res = await D.listFiles({ parentId: cur.id });
+        const files = res.files || [];
+        const box = $('#panel-files');
+        if (!box) return;
+        box.innerHTML = files.length ? `<ul class="files">${files.map((f, i) => `<li class="file clickable" data-i="${i}" tabindex="0">
+            <span class="file-ico">${fileIcon(f)}</span>
+            <span class="file-name"><span class="link">${esc(f.name)}</span><small>${f.modifiedTime ? new Date(f.modifiedTime).toLocaleDateString('pt-BR') : ''}${f.size ? ' · ' + fmtSize(f.size) : ''}</small></span>
+            <span class="file-kind">${{ folder: 'Pasta', audio: '▶ Ouvir', text: 'Ler', none: '' }[previewKind(f)]}</span>
+          </li>`).join('')}</ul>` : '<p class="empty">Pasta vazia. Use "Enviar" para adicionar arquivos.</p>';
+        $$('.file', box).forEach(li => {
+          const f = files[+li.dataset.i];
+          const go = () => previewKind(f) === 'folder' ? (stack.push({ id: f.id, name: f.name }), show()) : previewFile(f, { back: show });
+          li.onclick = go; li.onkeydown = e => { if (e.key === 'Enter') go(); };
+        });
+      } catch (e) { const box = $('#panel-files'); if (box) box.innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
+    };
+    show();
+  }
+
+  // Seletor de pasta do Drive: navega só por pastas e devolve a escolhida.
+  function pickFolder({ title = 'Escolher pasta no Drive', onPick }) {
+    const roots = [{ id: 'root', name: 'Meu Drive' }, { id: 'shared', name: 'Compartilhados comigo' }];
+    const stack = [];
+    const show = async () => {
+      const cur = stack[stack.length - 1];
+      const crumbs = stack.map((f, i) => `<button type="button" class="crumb" data-crumb="${i}">${esc(f.name)}</button>`).join('<span class="sep">/</span>');
+      const dlg = openPanel({
+        title,
+        body: `<div class="tabs">${roots.map(r => `<button type="button" class="tab ${stack[0] && stack[0].id === r.id ? 'active' : ''}" data-root="${r.id}">${r.name}</button>`).join('')}</div>
+          ${stack.length ? `<nav class="crumbs">${crumbs}</nav>` : ''}
+          <div id="picker-list"><p class="empty">${stack.length ? 'Carregando…' : 'Escolha onde procurar.'}</p></div>`,
+        foot: cur && cur.id !== 'shared'
+          ? `<button type="button" class="btn ghost" data-new>+ Nova pasta aqui</button><button type="button" class="btn primary" data-pick>Usar "${esc(cur.name)}"</button>`
+          : ''
+      });
+      $$('[data-root]', dlg).forEach(b => b.onclick = () => { stack.length = 0; stack.push(roots.find(r => r.id === b.dataset.root)); show(); });
+      $$('[data-crumb]', dlg).forEach(b => b.onclick = () => { stack.length = +b.dataset.crumb + 1; show(); });
+      const pick = $('[data-pick]', dlg);
+      if (pick) pick.onclick = async () => {
+        pick.disabled = true;
+        let path = stack.map(f => f.name).join(' / ');
+        try { if (cur.id !== 'root') path = await D.folderPath(cur.id); } catch (e) { /* usa o caminho navegado */ }
+        dlg.close();
+        onPick({ id: cur.id, name: cur.name, path });
+      };
+      const nw = $('[data-new]', dlg);
+      if (nw) nw.onclick = () => {
+        const foot = $('#modal-foot');
+        foot.innerHTML = `<input type="text" id="new-folder" placeholder="Nome da nova pasta" class="grow"><button type="button" class="btn ghost" data-cancel>Cancelar</button><button type="button" class="btn primary" data-create>Criar</button>`;
+        const input = $('#new-folder'); input.focus();
+        const create = async () => {
+          const name = input.value.trim();
+          if (!name) { input.focus(); return; }
+          try { const f = await D.createFolder(name, cur.id); stack.push({ id: f.id, name: f.name }); show(); } catch (e) { toast(e.message, 'error'); }
+        };
+        $('[data-create]', foot).onclick = create;
+        input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); create(); } };
+        $('[data-cancel]', foot).onclick = show;
+      };
+      if (!cur) return;
+      try {
+        const res = cur.id === 'shared' ? await D.listFiles({ sharedWithMe: true, foldersOnly: true }) : await D.listFiles({ parentId: cur.id, foldersOnly: true });
+        const box = $('#picker-list');
+        if (!box) return;
+        const folders = res.files || [];
+        box.innerHTML = folders.length ? `<ul class="files">${folders.map((f, i) => `<li class="file clickable" data-i="${i}" tabindex="0"><span class="file-ico">📁</span><span class="file-name"><span class="link">${esc(f.name)}</span></span><span class="file-kind">›</span></li>`).join('')}</ul>` : '<p class="empty">Nenhuma subpasta aqui.</p>';
+        $$('.file', box).forEach(li => {
+          const f = folders[+li.dataset.i];
+          const go = () => { stack.push({ id: f.id, name: f.name }); show(); };
+          li.onclick = go; li.onkeydown = e => { if (e.key === 'Enter') go(); };
+        });
+      } catch (e) { const box = $('#picker-list'); if (box) box.innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
+    };
+    show();
+  }
+
+  function chooseSongFolder(song) {
+    if (isDemo()) { toast('O Drive não está disponível no modo demonstração', 'error'); return; }
+    pickFolder({
+      title: `Pasta de "${song.title}"`,
+      onPick: f => { S.upsert('songs', { id: song.id, driveFolderId: f.id, driveFolderName: f.name, driveFolderPath: f.path }); toast(`"${song.title}" associada a ${f.path}`); }
+    });
+  }
+
+  async function createSongFolder(song) {
+    if (isDemo()) { toast('O Drive não está disponível no modo demonstração', 'error'); return; }
+    try {
+      const root = await D.ensureRootFolder();
+      const group = await D.ensureFolder('Músicas', root.id);
+      const folder = await D.ensureFolder(song.title, group.id);
+      S.upsert('songs', { id: song.id, driveFolderId: folder.id, driveFolderName: folder.name, driveFolderPath: `${root.name} / Músicas / ${folder.name}` });
+      toast(`Pasta criada: ${root.name} / Músicas / ${folder.name}`);
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
   // ---------- Google Drive ----------
   async function openItemFolder(group, item, col, folderName) {
     if (isDemo()) { toast('O Drive não está disponível no modo demonstração', 'error'); return; }
@@ -905,10 +1150,10 @@
       const folder = f.mimeType === D.FOLDER_MIME;
       return `<li class="file" data-i="${i}">
         <span class="file-ico">${fileIcon(f)}</span>
-        <span class="file-name">${folder ? `<button class="link" data-open>${esc(f.name)}</button>` : `<a href="${esc(f.webViewLink || '#')}" target="_blank" rel="noopener">${esc(f.name)}</a>`}
+        <span class="file-name">${folder ? `<button class="link" data-open>${esc(f.name)}</button>` : `<button class="link" data-preview>${esc(f.name)}</button>`}
           <small>${f.modifiedTime ? new Date(f.modifiedTime).toLocaleDateString('pt-BR') : ''}${f.size ? ' · ' + fmtSize(f.size) : ''}</small></span>
         <span class="file-actions">
-          ${folder ? '' : '<button class="btn small ghost" data-dl>Baixar</button>'}
+          ${folder ? '' : `<button class="btn small ghost" data-preview>${{ audio: '▶ Ouvir', text: 'Ler', none: 'Ver' }[previewKind(f)]}</button><button class="btn small ghost" data-dl>Baixar</button>`}
           ${!inApp && !folder ? '<button class="btn small ghost" data-copy title="Copiar para a pasta da banda">Copiar p/ banda</button>' : ''}
           ${inApp && f.name !== window.APP_CONFIG.DATA_FILE_NAME ? '<button class="icon-btn small danger" data-trash aria-label="Mover para a lixeira">🗑</button>' : ''}
         </span>
@@ -921,6 +1166,7 @@
       const f = ui.driveFiles[+li.dataset.i];
       const open = $('[data-open]', li);
       if (open) open.onclick = () => { ui.driveStack.push({ id: f.id, name: f.name }); ui.driveSearch = ''; loadDrive(); };
+      $$('[data-preview]', li).forEach(b => b.onclick = () => previewFile(f));
       const dl = $('[data-dl]', li);
       if (dl) dl.onclick = async () => { dl.disabled = true; dl.textContent = 'Baixando…'; try { await D.download(f); } catch (e) { toast(e.message, 'error'); } dl.disabled = false; dl.textContent = 'Baixar'; };
       const cp = $('[data-copy]', li);
